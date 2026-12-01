@@ -8,6 +8,7 @@
   body { margin: 0; padding: 8px 14px; font: 13px/1.35 system-ui, sans-serif; color: #222; }
   h1 { font-size: 14px; margin: 0 0 4px; word-break: break-all; }
   h2 { font-size: 12px; margin: 14px 0 4px; text-transform: uppercase; color: #666; }
+  button.primary { font-weight: 600; }
   .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 3px 0; }
   .book { padding: 4px 6px; margin: 2px 0; border: 1px solid #ddd; border-radius: 3px; background: #fafafa; }
   .name { font-weight: bold; word-break: break-all; }
@@ -230,7 +231,7 @@ async function refresh() {
   }));
   if (!books.new.length) $("new").textContent = "Nothing new.";
   $("drafts").replaceChildren(...books.drafts.map((b) => {
-    let what = `${b.words} words to check`;
+    let what = (b.grade ? `Grade ${b.grade} · ` : "") + `${b.words} words to check`;
     if (b.layout) what += ` · ${b.layout.doubtful_pages} pages with odd layout`;
     if (b.optional) what += ` (${b.optional} optional)`;
     return el("div", {className: "book"}, head(b), folderRow(b.folder, "Open drafts folder"),
@@ -238,19 +239,43 @@ async function refresh() {
         button("AI fix words", () => queue("settle", {name: b.name})),
         button("Check words", () => openSide("review", b.name)),
         button("Teach layout", () => openSide("mark", b.name)),
+        reportButton(b),
         button("Finish", () => queue("finish", {name: b.name})),
         button("Summarise", () => summarise(b.name))));
   }));
   if (!books.drafts.length) $("drafts").textContent = "No drafts.";
-  $("done").replaceChildren(...books.done.map((b) => el("div", {className: "book"}, head(b),
-    folderRow(b.folder, "Open folder"),
-    el("ul", {}, ...b.outputs.map((o) => el("li", {}, o.split("/").pop() + " ",
-      button("Show in Finder", () => post("reveal", {path: o}).catch((e) => say(e.message, true)))))),
-    el("div", {className: "row"},
-      button("Summarise", () => summarise(b.name)),
-      button("Send to Kindle", () => queue("kindle", {name: b.name})),
-      button("Reopen", () => post("reopen", {name: b.name}).then(refresh, (e) => say(e.message, true)))))));
+  $("done").replaceChildren(...books.done.map(doneBook));
   if (!books.done.length) $("done").textContent = "Nothing done yet.";
+}
+
+function reportButton(b) {
+  return b.report ? button("Report", () => post("reveal", {path: b.report}).catch((e) => say(e.message, true))) : "";
+}
+
+// A finished book: its folder and files; words left open (a born-digital book is finished
+// with them) can still be checked, then Rebuild makes the files again with the decisions.
+function doneBook(b) {
+  const parts = [head(b), folderRow(b.folder, "Open folder"),
+    el("ul", {}, ...b.outputs.map((o) => el("li", {}, o.split("/").pop() + " ",
+      button("Show in Finder", () => post("reveal", {path: o}).catch((e) => say(e.message, true))))))];
+  if (b.words || b.changed) {
+    let what = (b.grade ? `Grade ${b.grade} · ` : "") + `${b.words} words you may check (optional)`;
+    if (b.changed) what += " · decisions saved: Rebuild to use them";
+    const rebuild = button(b.changed ? "Rebuild with decisions" : "Rebuild",
+                           () => queue("rebuild", {name: b.name}));
+    if (b.changed) rebuild.className = "primary";
+    parts.push(el("div", {className: "row"}, el("span", {textContent: what}),
+      button("AI fix words", () => queue("settle", {name: b.name})),
+      button("Check words", () => openSide("review", b.name)),
+      reportButton(b), rebuild));
+  } else if (b.grade) {
+    parts.push(el("div", {className: "row"}, el("span", {textContent: `Grade ${b.grade}`}), reportButton(b)));
+  }
+  parts.push(el("div", {className: "row"},
+    button("Summarise", () => summarise(b.name)),
+    button("Send to Kindle", () => queue("kindle", {name: b.name})),
+    button("Reopen", () => post("reopen", {name: b.name}).then(refresh, (e) => say(e.message, true)))));
+  return el("div", {className: "book"}, ...parts);
 }
 
 async function poll() {

@@ -183,6 +183,13 @@ class Books:
                     return item
             raise PdfWorkerError(f"no book named {name!r} in {stage}")
 
+        def reviewable(name) -> str:
+            """A draft's, or a finished book's with its work folder kept, PDF to review."""
+            found = [i for i in listed["drafts"] + listed["done"] if i["name"] == name]
+            if not found or not found[0].get("review_pdf"):
+                raise PdfWorkerError(f"no draft or finished book named {name!r} to review")
+            return found[0]["review_pdf"]
+
         if action == "prepare":
             names = data.get("names") or []
             if not isinstance(names, list) or not names:
@@ -203,9 +210,17 @@ class Books:
             self._stop_side(name)
             return self._queue([(action, name, ["process", self._inbox(name), "--finish"])])
         if action == "settle":
-            pdf = book("drafts", name)["review_pdf"]
+            pdf = reviewable(name)
             self._stop_side(name)  # its decisions would be lost under the AI's edits
             return self._queue([(action, name, ["settle", pdf])])
+        if action == "rebuild":  # a finished book, again with its decisions
+            book("done", name)
+            with self.changed:
+                if self._busy(name):
+                    raise PdfWorkerError(f"{name} has a job queued or running")
+                self._stop_side(name)
+                inbox.reopen(self.root, name)
+            return self._queue([(action, name, ["process", self._inbox(name), "--finish"])])
         if action == "kindle":
             done = book("done", name)
             stem, folder = inbox._stem(Path(done["original"])), Path(done["folder"])
@@ -224,12 +239,14 @@ class Books:
                 inbox.reopen(self.root, name)
             return {"reopened": name}
         if action in SIDE:
-            return {"url": self._open_side(action, name, book("drafts", name)["review_pdf"])}
+            return {"url": self._open_side(action, name, reviewable(name))}
         if action == "reveal":
             path, found = data.get("path"), self.books()
-            folders = {item["folder"] for item in found["done"] + found["drafts"]}
-            if path in folders:  # a book's folder: opened in the Finder
-                Path(path).mkdir(parents=True, exist_ok=True)
+            books = found["done"] + found["drafts"]
+            folders = {item["folder"] for item in books}
+            if path and path in folders | {item.get("report") for item in books}:
+                if path in folders:  # a draft's folder may not exist yet
+                    Path(path).mkdir(parents=True, exist_ok=True)
                 subprocess.run(["open", path], check=False)
                 return {"shown": path}
             if path not in {o for item in found["done"] for o in item["outputs"]}:
@@ -260,8 +277,8 @@ class Books:
         folder = self.root / inbox.WORK / name
         if not list(folder.glob(f"*{inbox.BLOCKS}")):  # books made before 2026-11-23 kept none
             raise PdfWorkerError(
-                f"{name} was made before summaries were possible: press Reopen, then Prepare "
-                "and Finish it again (your word decisions are kept)."
+                f"{name} was made before summaries were possible: press Rebuild first "
+                "(your word decisions are kept)."
             )
         blocks = summ.find_blocks(folder)
         return blocks, summ.load_outline(blocks)

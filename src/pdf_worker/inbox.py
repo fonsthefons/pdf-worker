@@ -95,8 +95,8 @@ def process(
     """Process every file in ``root/file_inbox``; a failing book doesn't stop the rest.
     ``book``: only this file, copied into the inbox first if it isn't there. ``settings``
     (``formats``, ``BOOK_OPTIONS``) are saved for each book processed and used by its
-    later runs too. ``finish``: a draft is rebuilt as final without waiting for review
-    decisions (a book with no draft is run as usual)."""
+    later runs too. ``finish``: the book is built as final even with words left to review
+    (a draft without waiting for review decisions; a finished book rebuilt)."""
     root = Path(root)
     for folder in (root / INBOX, root / WORK / CONVERTED, root / OUTBOX):
         folder.mkdir(parents=True, exist_ok=True)
@@ -174,6 +174,7 @@ def books(root: str | Path) -> dict:
                 entry
                 | {
                     "folder": str(book_folder(root, _stem(path)) / DRAFTS),
+                    "grade": _grade(work / "report.md"),
                     "words": len(holding),
                     "optional": optional,
                     "report": str(work / "report.md"),
@@ -193,11 +194,32 @@ def books(root: str | Path) -> dict:
             for o in _listed(folder)
             if o.is_file() and not o.name.startswith(".") and not o.name.endswith(BLOCKS)
         ]
+        work = root / WORK / path.name
+        pdf, report = work / f"{_stem(path)}.pdf", work / "report.md"
+        fixes = default_fixes_path(pdf)
+        # report.md is written last in a build, after the review file.
+        built = report.stat().st_mtime if report.exists() else 0
         found["done"].append(
             item(path)
-            | {"folder": str(folder), "outputs": [str(o) for o in outputs], "original": str(path)}
+            | {
+                "folder": str(folder),
+                "outputs": [str(o) for o in outputs],
+                "original": str(path),
+                # Rows still open: a born-digital book is finished with them (optional).
+                "words": len(review.open_rows(read_fixes(fixes))) if pdf.exists() else 0,
+                "review_pdf": str(pdf) if pdf.exists() else None,
+                "report": str(report) if report.exists() else None,
+                "grade": _grade(report),
+                # Decisions saved (or AI fixes made) since the outputs were built.
+                "changed": fixes.exists() and fixes.stat().st_mtime > built,
+            }
         )
     return found
+
+
+def _grade(report: Path) -> str | None:
+    found = re.search(r"\*\*Grade (\w)\*\*", report.read_text()) if report.exists() else None
+    return found[1] if found else None
 
 
 def reopen(root: str | Path, name: str) -> None:
@@ -332,7 +354,7 @@ def _process_book(root, entry, engine, say, on_step, given, finish=False) -> Boo
     rows = read_fixes(fixes)
     holding, optional = _holding(rows, work)
     left = len(holding)
-    final = reviewed or not left
+    final = reviewed or finish or not left
     state = "final" if final else "draft"
     graded = chosen + _write_report(name, pdf, conversion, rows, state, chosen) + note
     if final:

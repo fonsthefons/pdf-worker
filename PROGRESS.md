@@ -34,6 +34,17 @@ folder). `cleanable` lists a gone book's `drafts/` folder. EPUB books show kind 
 Rehearsed on a copy (scratch/fc_copy), then the real outbox was tidied: 6 folders, nothing
 loose. Checked in Dia (Playwright).
 
+## Optional words of finished books on the Books page (2026-12-01, `feature/done-review`)
+Ratzinger (born-digital) finished with 71 open rows "for an optional review", and the page
+offered nothing. `inbox.books` done items now carry `words` (open rows), `grade` (from
+report.md), `report`, `review_pdf` and `changed` (fixes.tsv newer than report.md, which a
+build writes last: the outputs are older than fixes.tsv). Page: "Grade B · 71 words you may
+check (optional)", AI fix words / Check words / Report / Rebuild (bold "Rebuild with
+decisions" once changed). `rebuild` = reopen + `process --finish`; `--finish` now builds final
+even a book with no drafts out (a finished scan would otherwise come back as a draft). Drafts
+show the grade and Report too. Checked in Dia: Check words on Ratzinger opens its review with
+the 71 rows. 618 fast tests pass.
+
 ## Plan: books-page (2026-12-01)
 Goal: one "Books" card opens a local Books page with three lists (Inbox → Drafts → Done) that
 takes every book from new to finished, in batches, so only the books that need a person get checked.

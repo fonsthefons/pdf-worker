@@ -38,7 +38,7 @@ clones; the tasks are in `ui.json`, and `tests/test_ui_tasks.py` keeps them in s
 The **Books** card opens `pdf-worker books`, one local page with three lists:
 - **Inbox:** tick books, choose formats and press *Prepare selected*. Each book gets OCR and a draft, one at a time. For scans, "AI fixes doubtful words" is on by default.
 - **Drafts:** each shows "N words to check · M pages with odd layout". *AI fix words* runs `pdf-worker settle` on the open words with no rebuild. *Check words* opens the review page and *Teach layout* opens the mark page. *Finish* runs `process FILE --finish`. A book with nothing to check finishes on its own.
-- **Done:** the outputs (Show in Finder), *Summarise*, *Send to Kindle* and *Reopen*. *Summarise* shows the outline to tick parts, a depth picker with its request counts, and a live cost check before Send.
+- **Done:** the book's folder (*Open folder*) and outputs (Show in Finder), its grade and *Report*, *Summarise*, *Send to Kindle* and *Reopen*. A born-digital book is finished with its spelling words still open; they show as "N words you may check (optional)" with *AI fix words* and *Check words*, and *Rebuild* (`process FILE --finish` after reopening) makes the files again with the decisions (bold once decisions are saved since the build). *Summarise* shows the outline to tick parts, a depth picker with its request counts, and a live cost check before Send.
 
 ## Setup
 

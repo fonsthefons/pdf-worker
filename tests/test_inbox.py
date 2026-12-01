@@ -119,7 +119,7 @@ SPELLING, NOTE = Fix("1", "1", "spelling", "teh"), Fix("2", "1", "chars", "3")
 MARGIN = Fix("3", "1", "margin-est", "A 12")
 
 
-def _run_with_rows(make_pdf, tmp_path, monkeypatch, rows, ocr=False):
+def _run_with_rows(make_pdf, tmp_path, monkeypatch, rows, ocr=False, finish=False):
     monkeypatch.setattr(inbox, "read_fixes", lambda path: rows)
     root = tmp_path / "root"
     (root / inbox.INBOX).mkdir(parents=True)
@@ -129,7 +129,7 @@ def _run_with_rows(make_pdf, tmp_path, monkeypatch, rows, ocr=False):
         work.mkdir(parents=True)
         shutil.copy2(root / inbox.INBOX / "sample.pdf", work / "sample.pdf")
         (work / inbox.PREPARED).write_text('{"how": "OCR", "ocr": true}')
-    [result] = inbox.process(root)
+    [result] = inbox.process(root, finish=finish)
     return result
 
 
@@ -143,8 +143,11 @@ def test_born_digital_book_is_held_only_by_margin_rows(make_pdf, tmp_path, monke
 
 
 def test_a_scan_is_held_by_a_spelling_row(make_pdf, tmp_path, monkeypatch):
-    scan = _run_with_rows(make_pdf, tmp_path, monkeypatch, [SPELLING], ocr=True)
+    scan = _run_with_rows(make_pdf, tmp_path / "a", monkeypatch, [SPELLING], ocr=True)
     assert scan.state == "draft"
+    # --finish (the Books page's Rebuild of a finished scan): final, rows left open
+    rebuilt = _run_with_rows(make_pdf, tmp_path / "b", monkeypatch, [SPELLING], True, True)
+    assert rebuilt.state == "finished"
 
 
 def test_doubtful_pages_are_counted_into_layout_json(make_pdf, tmp_path, monkeypatch):
@@ -446,6 +449,12 @@ def test_books_finish_and_reopen(make_pdf, tmp_path, monkeypatch):
     assert ok["folder"] == str(out)
     assert ok["outputs"] == [str(out / f"ok.{e}") for e in ("epub", "pdf", "typ")]
     assert ok["original"] == str(root / inbox.WORK / inbox.CONVERTED / "ok.pdf")
+    assert (ok["words"], ok["grade"], ok["changed"]) == (0, "A", False)
+    ok_fixes = root / inbox.WORK / "ok.pdf" / "ok.fixes.tsv"  # decisions saved after the build
+    ok_fixes.write_text("id\n")
+    later = (root / inbox.WORK / "ok.pdf" / "report.md").stat().st_mtime + 10
+    os.utime(ok_fixes, (later, later))
+    assert inbox.books(root)["done"][0]["changed"]
 
     # finish: waits without it, builds the final with it
     assert [r.state for r in inbox.process(root, book=root / inbox.INBOX / "held.pdf")] == [
