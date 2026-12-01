@@ -7,7 +7,7 @@
     "steps": [
       "Inbox: tick books, pick formats, press 'Prepare selected' (OCR + a draft; one book at a time).",
       "Drafts: check only what is flagged (AI fix words, Check words, Teach layout), then Finish.",
-      "Done: open the outputs, Summarise (outline, depth, live cost check), Send to Kindle or Reopen."
+      "Done: each book's files are in its own folder (file_outbox/<book>/): open it, Summarise (outline, depth, live cost check), Send to Kindle or Reopen."
     ],
     "show": []
   },
@@ -19,7 +19,7 @@
     "steps": [
       "Paste the text. Markdown # headings split it into parts; it is saved in file_work/pasted.",
       "Turn on 'Only check' first to see the requests, tokens, cost and the prompt; then edit the instructions and Run.",
-      "The summary lands in file_outbox."
+      "The summary lands in its own folder: file_outbox/<text name>/."
     ],
     "show": ["book", "detail", "ai", "check", "prompt", "to"],
     "fields": {

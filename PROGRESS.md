@@ -22,6 +22,18 @@ the contents lost every chapter. `epub_reader`: an id inside hidden content (the
 a note and a link to it becomes plain text. Rebuilt: 20 headings, 0 notes, chapters in the
 contents; page labels now start at 1 on chapter I. 616 fast tests pass.
 
+## One folder per book in file_outbox (2026-12-01, `feature/outbox-folders`)
+Everything made from a book goes in `file_outbox/<stem>/` (`inbox.book_folder`): formats,
+drafts in `<stem>/drafts/` (removed when finished), summaries (`summarize.default_out_dir`
+takes the stem; pasted texts too), the Kindle copy. `inbox.tidy_outbox` moves loose files of
+earlier runs into folders (claimed by an inbox/converted book's name, else the file's own name
+without `.summary-…`/`.kindle`/`.searchable`); run by `process` and the Books page on start.
+`books()` gives each draft/done book a `folder`, a done book's outputs are its folder's files;
+the page shows the folder with "Open folder" / "Open drafts folder" (`reveal` opens a book's
+folder). `cleanable` lists a gone book's `drafts/` folder. EPUB books show kind "ebook".
+Rehearsed on a copy (scratch/fc_copy), then the real outbox was tidied: 6 folders, nothing
+loose. Checked in Dia (Playwright).
+
 ## Plan: books-page (2026-12-01)
 Goal: one "Books" card opens a local Books page with three lists (Inbox → Drafts → Done) that
 takes every book from new to finished, in batches, so only the books that need a person get checked.

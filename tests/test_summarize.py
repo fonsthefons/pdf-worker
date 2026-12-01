@@ -586,8 +586,8 @@ def test_names_and_places(tmp_path):
     assert sm.find_blocks(blocks) == blocks
     with pytest.raises(sm.SummarizeError, match="no blocks file"):
         sm.find_blocks(tmp_path)
-    assert sm.default_out_dir(blocks) == tmp_path / "file_outbox"
-    assert sm.default_out_dir(tmp_path / "x.blocks.jsonl") == tmp_path
+    assert sm.default_out_dir(blocks, "libro") == tmp_path / "file_outbox" / "libro"
+    assert sm.default_out_dir(tmp_path / "x.blocks.jsonl", "x") == tmp_path
     node = sm.Node("x", 1, number=21)
     assert sm.summary_name("libro", 1, [node]) == "libro.summary-1-s21"
     assert sm.summary_name("libro", "all", []) == "libro.summary-all"

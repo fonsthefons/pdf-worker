@@ -5,8 +5,9 @@ the book is built from (``<stem>.pdf``: a copy, an OCR'd copy, or an ebook laid 
 PDF), its review file and review crops. So ``pdf-worker review file_work/<name>/<stem>.pdf``
 works with no options.
 
-A book whose review file has rows to decide gets drafts in ``file_outbox/drafts`` and
-waits. Once ``review`` has saved decisions, the next run rebuilds it into ``file_outbox``,
+Each book's outputs go in a folder of their own, ``file_outbox/<stem>/`` (``book_folder``).
+A book whose review file has rows to decide gets drafts in ``file_outbox/<stem>/drafts`` and
+waits. Once ``review`` has saved decisions, the next run rebuilds it into its folder,
 deletes the drafts and moves the original to ``file_work/converted``. A book with nothing
 to review (an EPUB, most born-digital PDFs) is finished in one run. A born-digital book
 is held only by margin-reference rows; its other open rows stay in the review file and
@@ -26,8 +27,10 @@ A folder in the inbox holds several PDFs of one book: the best for the build is 
 report say which copy was used and why. The choice is kept (``copy.json``).
 """
 
+import contextlib
 import json
 import os
+import re
 import shutil
 import tempfile
 from collections.abc import Callable
@@ -95,10 +98,11 @@ def process(
     later runs too. ``finish``: a draft is rebuilt as final without waiting for review
     decisions (a book with no draft is run as usual)."""
     root = Path(root)
-    for folder in (root / INBOX, root / WORK / CONVERTED, root / OUTBOX / DRAFTS):
+    for folder in (root / INBOX, root / WORK / CONVERTED, root / OUTBOX):
         folder.mkdir(parents=True, exist_ok=True)
     if book and Path(book).resolve().parent != (root / INBOX).resolve():
         shutil.copy2(book, root / INBOX / Path(book).name)
+    tidy_outbox(root)
     results = []
     for path in sorted((root / INBOX).iterdir()):
         if path.name.startswith(".") or _is_marks(path):
@@ -118,7 +122,7 @@ def cleanable(root: str | Path) -> list[Path]:
     originals (``file_work/converted``) and drafts. The outbox's finished files stay."""
     root = Path(root)
     pending = [p for p in _listed(root / INBOX) if not p.name.startswith(".")]
-    stems = [_stem(p) + "." for p in pending]  # "book." + "epub", "searchable.pdf"
+    stems = {_stem(p) for p in pending}
     pending = [p.name for p in pending]
     out = []
     for path in _listed(root / WORK):
@@ -126,7 +130,9 @@ def cleanable(root: str | Path) -> list[Path]:
             out += _listed(path)
         elif path.name not in pending:
             out.append(path)
-    out += [p for p in _listed(root / OUTBOX / DRAFTS) if not p.name.startswith(tuple(stems))]
+    out += [
+        p / DRAFTS for p in _listed(root / OUTBOX) if p.name not in stems and (p / DRAFTS).is_dir()
+    ]
     return out
 
 
@@ -150,7 +156,7 @@ def books(root: str | Path) -> dict:
     def item(path: Path) -> dict:
         work = root / WORK / path.name
         info = json.loads((work / PREPARED).read_text()) if (work / PREPARED).exists() else {}
-        kind = "unknown"
+        kind = "ebook" if path.suffix.lower() == ".epub" else "unknown"  # an EPUB: no prepare
         if info:
             kind = "ebook" if info.get("how", "").startswith("ebook") else "text"
             kind = "scan" if info.get("ocr") else kind
@@ -167,6 +173,7 @@ def books(root: str | Path) -> dict:
             found["drafts"].append(
                 entry
                 | {
+                    "folder": str(book_folder(root, _stem(path)) / DRAFTS),
                     "words": len(holding),
                     "optional": optional,
                     "report": str(work / "report.md"),
@@ -179,9 +186,16 @@ def books(root: str | Path) -> dict:
     for path in _listed(root / WORK / CONVERTED):
         if path.name.startswith(".") or _is_marks(path):
             continue
-        outputs = [o for o in _outputs(root / OUTBOX, _stem(path)) if o.exists()]
+        folder = book_folder(root, _stem(path))
+        # Everything made from it: formats, Kindle copy, summaries (not their blocks files).
+        outputs = [
+            o
+            for o in _listed(folder)
+            if o.is_file() and not o.name.startswith(".") and not o.name.endswith(BLOCKS)
+        ]
         found["done"].append(
-            item(path) | {"outputs": [str(o) for o in outputs], "original": str(path)}
+            item(path)
+            | {"folder": str(folder), "outputs": [str(o) for o in outputs], "original": str(path)}
         )
     return found
 
@@ -219,10 +233,48 @@ def _stem(entry: Path) -> str:
     return entry.name if entry.is_dir() else entry.stem
 
 
+def _own_stem(name: str) -> str:
+    """The book an output's name says: without ``_images``, ``.blocks.jsonl``, its suffix,
+    and a ``.summary-…``, ``.kindle`` or ``.searchable`` part."""
+    if name.endswith("_images"):
+        return name.removesuffix("_images")
+    stem = Path(name.removesuffix(BLOCKS)).stem
+    return re.sub(r"\.(summary-[^.]*|kindle|searchable)$", "", stem)
+
+
+def book_folder(root: str | Path, stem: str) -> Path:
+    """``file_outbox/<stem>``: everything made from one book (its drafts in ``drafts/``)."""
+    return Path(root) / OUTBOX / stem
+
+
+def tidy_outbox(root: str | Path) -> None:
+    """Move the loose files earlier runs left in ``file_outbox`` (and ``file_outbox/drafts``)
+    into their book's folder: a book's in the inbox or ``converted`` by its name, any other
+    by the file's own name (``x.summary-0.md``, ``x.kindle.epub``: ``x``)."""
+    root = Path(root)
+    entries = _listed(root / INBOX) + _listed(root / WORK / CONVERTED)
+    stems = sorted({_stem(p) for p in entries if not _is_marks(p)}, key=len, reverse=True)
+    for loose, drafts in ((root / OUTBOX, ""), (root / OUTBOX / DRAFTS, DRAFTS)):
+        for path in _listed(loose):
+            if path.name.startswith(".") or (path.is_dir() and not path.name.endswith("_images")):
+                continue  # a book's folder already (or the old drafts folder)
+            # The longest stem first: "Book 2.epub" is Book 2's, not Book's.
+            stem = next(
+                (s for s in stems if path.name.startswith((s + ".", s + "_images"))),
+                _own_stem(path.name),
+            )
+            folder = book_folder(root, stem) / drafts
+            folder.mkdir(parents=True, exist_ok=True)
+            if not (folder / path.name).exists():
+                os.replace(path, folder / path.name)
+    with contextlib.suppress(OSError):
+        (root / OUTBOX / DRAFTS).rmdir()  # only when emptied
+
+
 def _process_book(root, entry, engine, say, on_step, given, finish=False) -> BookResult:
     """``entry``: a book's file, or a folder of copies of it (the best one is used)."""
     name, stem = entry.name, _stem(entry)
-    outbox, work = root / OUTBOX, root / WORK / entry.name
+    outbox, work = book_folder(root, stem), root / WORK / entry.name
     original, chosen = entry, ""
     if entry.is_dir():
         original, chosen = _chosen_copy(entry, work, say)
@@ -230,6 +282,7 @@ def _process_book(root, entry, engine, say, on_step, given, finish=False) -> Boo
             return BookResult(name, "skipped", "no PDF in the folder")
     suffix = original.suffix.lower()
     if suffix == ".epub":
+        outbox.mkdir(exist_ok=True)
         detail = _rebuild_epub(original, outbox / f"{stem}.epub", outbox / f"{stem}.pdf", say)
         # shortcut: EPUB inputs always give EPUB + PDF; convert reads PDFs only.
         other = [f for f in given.get("formats", ()) if f not in DEFAULT_FORMATS]
@@ -268,6 +321,7 @@ def _process_book(root, entry, engine, say, on_step, given, finish=False) -> Boo
     layout = None if (work / PADDLE_MARK).exists() else _layout_rows(pdf, say, on_step)
 
     target = outbox if reviewed else outbox / DRAFTS
+    target.mkdir(parents=True, exist_ok=True)
     say(f"  building: {', '.join(formats)}")
     conversion = _build(original, stem, pdf, target, on_step, settings, layout)
     note = ""
@@ -566,10 +620,7 @@ def _outputs(folder: Path, stem: str, formats=FORMATS) -> list[Path]:
 
 def _finish(root: Path, entry: Path, detail: str) -> BookResult:
     """The book is in the outbox: drop its drafts and file its file (or folder) away."""
-    for draft in _outputs(root / OUTBOX / DRAFTS, _stem(entry)):
-        draft.unlink(missing_ok=True)
-    # The .typ and .md drafts' pictures.
-    shutil.rmtree(root / OUTBOX / DRAFTS / f"{_stem(entry)}_images", ignore_errors=True)
+    shutil.rmtree(book_folder(root, _stem(entry)) / DRAFTS, ignore_errors=True)
     (root / WORK / entry.name / DRAFT_MARK).unlink(missing_ok=True)
     filed = root / WORK / CONVERTED / entry.name
     if filed.is_dir():  # an earlier run's folder of copies

@@ -131,7 +131,7 @@ def test_text_file_is_summarized_into_the_outbox(tmp_path, capsys, chat):
     text = work / "pasted-1.md"
     text.write_text("# Title\n\n" + " ".join(["palabra"] * 200) + "\n")
     assert main(["summarize", str(text), "--to", "md"]) == 0
-    assert (tmp_path / "file_outbox" / "pasted-1.summary-0.md").exists()
+    assert (tmp_path / "file_outbox" / "pasted-1" / "pasted-1.summary-0.md").exists()
     assert (work / "pasted-1.summaries.json").exists()
 
 

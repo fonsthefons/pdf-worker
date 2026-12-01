@@ -14,7 +14,8 @@ pdf-worker: convert, OCR and clean up PDFs and ebooks (EPUB, Markdown, Kindle).
       Convert a PDF to book.epub (add --to md|html|txt|docx|pdf for other formats)
 
   .venv/bin/pdf-worker process
-      Turn every book in file_inbox into a clean EPUB and PDF in file_outbox
+      Turn every book in file_inbox into a clean EPUB and PDF, each book in its own
+      folder: file_outbox/<book>/ (drafts in file_outbox/<book>/drafts/)
 
   .venv/bin/pdf-worker process book.pdf --to epub,pdf
       Process just one book, choosing the output formats
@@ -61,7 +62,7 @@ pdf-worker: convert, OCR and clean up PDFs and ebooks (EPUB, Markdown, Kindle).
       Write book.highlighted.pdf with the highlights made on the Kindle
 
   .venv/bin/pdf-worker process --clean
-      Delete work folders and originals of finished books (asks first; file_outbox stays)
+      Delete work folders and originals of finished books (asks first; the books' files in file_outbox stay)
 
   .venv/bin/pdf-worker help
       List every command with examples

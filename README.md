@@ -10,9 +10,9 @@ A Python toolkit of PDF processing features, exposed as a `pdf-worker` CLI.
 **`pdf-worker process`** (the usual way: drop books in `file_conversion/file_inbox/`):
 1. Picks the best copy if a folder holds several PDFs of one book.
 2. OCRs the book if it is a scan (Tesseract plus Apple Vision, or `--engine paddle`).
-3. Builds the EPUB and PDF. A book with words to check goes to `file_outbox/drafts/` and the run offers the review.
+3. Builds the EPUB and PDF. A book with words to check goes to `file_outbox/<book>/drafts/` and the run offers the review.
 4. You review the words in the browser (`pdf-worker review`) and save.
-5. Run `process` again: it rebuilds the book into `file_outbox/`, moves the original to `file_work/converted/`
+5. Run `process` again: it rebuilds the book into its folder `file_outbox/<book>/`, moves the original to `file_work/converted/`
    and writes `file_work/<book>/report.md` with a grade from A to D.
 
 **`pdf-worker find-book --title ... --author ...`**: searches the free sources in parallel, ranks the results,
@@ -323,9 +323,11 @@ The steps of a book:
 1. OCR, if it's a scan.
 2. Mark (only with `--mark`): the book waits; mark it, then run `process` again. The marks
    are kept in `file_work/<book>/`.
-3. Build: a book with words to check goes to `file_outbox/drafts`.
+3. Build: a book with words to check goes to `file_outbox/<book>/drafts`.
 4. Review the words (`process` offers it), then run `process` again.
-5. Done: the EPUB and PDF are in `file_outbox`.
+5. Done: the EPUB and PDF are in the book's folder, `file_outbox/<book>/` (its summaries
+   and Kindle copy go there too). Loose files left by earlier versions are moved into
+   their book's folder by the next `process` or Books page.
 
 Marking fixes headings, notes and such; the review fixes words. An EPUB skips all of this.
 
@@ -361,12 +363,12 @@ Put PDFs and ebooks (EPUB, FB2, MOBI, TXT) in `file_conversion/file_inbox/`. Eac
 | `file_inbox/` | Books still to do; a book leaves once it's finished |
 | `file_work/<file name>/` | Intermediate files: the PDF the book is built from (a copy, an OCR'd copy, or an ebook laid out as a PDF), `<stem>.fixes.tsv`, `<stem>.review/` |
 | `file_work/converted/` | The originals of finished books |
-| `file_outbox/drafts/` | EPUB + PDF of books with words to review |
-| `file_outbox/` | The finished EPUB + PDF of each book |
+| `file_outbox/<book>/` | Everything made from one book: EPUB, PDF, other formats, summaries, Kindle copy |
+| `file_outbox/<book>/drafts/` | The drafts of a book with words to review (deleted once it's finished) |
 
 - **EPUB:** rebuilt like a converted PDF (`rebuild-epub`): notes that open as pop-ups, headings from the book's contents, working links, the cover, title, copyright and contents pages left out, a text cover. The PDF is laid out from the same text as a converted PDF's: text cover, contents page with links, outline (bookmarks), notes at the end. An EPUB whose notes can't be linked up (more than 2, or 1%, of its note references lead nowhere) is kept as is (its `mimetype` entry repaired if needed, see `tools/check_and_fix.py`), its PDF laid out with `ebook-to-pdf`. Done in one run.
 - **Contents:** every EPUB has its contents as a page after the cover (not only in the reader's menu); every PDF has a contents page with links and an outline from its headings.
-- **PDF:** text layer checked; OCR'd when needed (as `kindle`: Tesseract plus Apple Vision votes, or `--engine paddle`), then `convert` to EPUB and PDF. No rows to review: done in one run. Otherwise drafts go to `file_outbox/drafts` and the run offers the review. The book then waits until `review` saves decisions; the next run rebuilds it into `file_outbox` (rows still undecided are reported), deletes the drafts and moves the original to `file_work/converted`.
+- **PDF:** text layer checked; OCR'd when needed (as `kindle`: Tesseract plus Apple Vision votes, or `--engine paddle`), then `convert` to EPUB and PDF. No rows to review: done in one run. Otherwise drafts go to `file_outbox/<book>/drafts` and the run offers the review. The book then waits until `review` saves decisions; the next run rebuilds it into `file_outbox/<book>/` (rows still undecided are reported), deletes the drafts and moves the original to `file_work/converted`.
 - A failing book is reported and the others go on; other files are skipped.
 - **Structure:** a book is built once; its structure is saved as
   `file_work/<file name>/<stem>.blocks.jsonl` (line 1 the metadata, then one block per line:

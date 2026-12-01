@@ -984,11 +984,12 @@ def _add_process_command(subparsers: argparse._SubParsersAction) -> None:
     parser = subparsers.add_parser(
         "process",
         help="Turn every book in file_inbox (or one file) into a clean EPUB and PDF in "
-        "file_outbox.",
+        "file_outbox/<book>/.",
         description="Build every PDF or ebook in FOLDER/file_inbox into an EPUB and a PDF "
-        "(OCR when needed). Given a FILE, only that book: it is copied into "
+        "(OCR when needed), each book's files in a folder of its own: file_outbox/<book>/. "
+        "Given a FILE, only that book: it is copied into "
         "./file_conversion/file_inbox and goes through the same folders. Books with words "
-        "to review get drafts in file_outbox/drafts; `process` offers the review, then the "
+        "to review get drafts in file_outbox/<book>/drafts; `process` offers the review, then the "
         "rebuild. Steps of a book: OCR (scans), mark (--mark), build, review, done. "
         "Intermediate files go in file_work; finished originals move to "
         "file_work/converted. A book's --to and options are kept for its later runs.",
@@ -1243,7 +1244,7 @@ CHEAT_SHEET = [
     (
         "Every book in file_conversion/file_inbox",
         [
-            ("pdf-worker process", "EPUB + PDF in file_outbox; offers review, then rebuild"),
+            ("pdf-worker process", "EPUB + PDF in file_outbox/<book>; offers review, rebuild"),
             ("pdf-worker process book.pdf", "Only this book (copied into file_inbox)"),
             ("pdf-worker process --to epub,md,searchable", "Other formats (kept for rebuilds)"),
             ("pdf-worker process --mark", "Mark each new book first, then build, then review"),
@@ -1507,7 +1508,7 @@ def _add_summarize_command(subparsers: argparse._SubParsersAction) -> None:
     parser.add_argument(
         "--out-dir",
         type=Path,
-        help="Folder for the results (default: file_outbox for a book in file_work, "
+        help="Folder for the results (default: file_outbox/<book> for a book in file_work, "
         "else the blocks file's folder).",
     )
     parser.set_defaults(handler=_run_summarize)
@@ -1671,7 +1672,7 @@ def _run_summarize(args: argparse.Namespace) -> int:
         answered = ", ".join(f"{model} {n}" for model, n in chat.answered.items())
         print(f"Answers: {answered or 'none (all cached)'}", file=sys.stderr)
     name = summ.summary_name(stem, level, nodes if args.section else [])
-    out_dir = args.out_dir or summ.default_out_dir(blocks_path)
+    out_dir = args.out_dir or summ.default_out_dir(blocks_path, stem)
     for path in summ.write_summary(
         blocks, summ.summary_meta(outline.meta, args.lang), out_dir, name, args.to
     ):

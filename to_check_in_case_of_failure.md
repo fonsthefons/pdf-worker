@@ -43,7 +43,7 @@ Expected failures print `Error: ...` and exit 1. A traceback instead means a bug
 
 - **`Port N is busy; try --port`**: another `review` or `mark` is still running. Close it (Ctrl+C) or pass `--port 8766`.
 - **`No review file ...fixes.tsv: convert the PDF first`**: run `convert` (or `process`) before `review`.
-- **`process` waits for the review**: the book stays in `file_outbox/drafts/` until the review is saved. Run `pdf-worker process` again afterwards.
+- **`process` waits for the review**: the book stays in `file_outbox/<book>/drafts/` until the review is saved. Run `pdf-worker process` again afterwards.
 
 ## find-book
 
