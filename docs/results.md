@@ -575,3 +575,13 @@ the author's judgment as his ("the author judges this uncritical"). With the ins
 write in {language} only in the instructions, ernie sometimes followed the text's language
 instead. Repeated after the text, the summaries were all in English, translated Harnack's
 sentence, and came close to the target length. Adopted: `LAST` in `summarize.py`.
+
+Second follow-up: the usual case, Spanish book to Spanish summary (`--lang es`), same sections.
+v2 and v3+LAST, 2 runs each: all Spanish, lengths near target (§58 291-320, §68 331-384),
+Harnack quoted in the original. Attribution about equal (v2 slightly clearer in places: "la fe
+en el Hijo *habría* dividido", "el autor constata"). But v3+LAST wrote every section as one
+paragraph (4/4; v2 1/4). Tried "..., one paragraph per stage of the argument." in `LAST`:
+single-paragraph sections fell to 3/12 (es 3 runs, en 3 runs), but English lengths overshot:
+over 9 runs §58 reached 414, 447 and 550 words (target 278) and §68 633 (target 385), against
+at most 385 without the line. Not adopted: the length is the measured goal, one paragraph is
+cosmetic. Script: `scratch/summ_prompt3/repeat.py N LANG [new|old]`, `paras.py`.
