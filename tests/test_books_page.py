@@ -1,8 +1,12 @@
 import json
+import re
+import shutil
+import subprocess
 import threading
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 import pytest
 from test_summarize import example_tree
@@ -194,6 +198,16 @@ def test_server_serves_the_page_and_the_lists(books):
     finally:
         server.shutdown()
         server.server_close()
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node to parse the script")
+def test_page_script_parses(tmp_path):
+    """One stray bracket stops the whole script and leaves the page blank."""
+    html = (Path(books_page.__file__).parent / "books.html").read_text()
+    script = tmp_path / "page.js"
+    script.write_text("\n".join(re.findall(r"<script>(.*?)</script>", html, re.S)))
+    checked = subprocess.run(["node", "--check", str(script)], capture_output=True, text=True)
+    assert checked.returncode == 0, checked.stderr
 
 
 # Summarise: d.pdf's work folder holds example_tree's blocks, numbered

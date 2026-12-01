@@ -6,6 +6,10 @@ New: `inbox.books/reopen`, `process --finish`, `settle` (AI settles a draft's op
 guessed if unrecorded), `layout.json` doubtful-page count, Summarise view (outline tree, depth
 costs, live estimate). AI word check on by default for scans. Cards convert/review/mark/kindle/
 summarize replaced by Books. 613 fast tests pass.
+Fix (2026-12-01, `fix/books-page-blank`): the page was blank: one extra `)` in the Done list of
+books.html was a syntax error that stopped the whole script. New test `test_page_script_parses`
+(`node --check`, skipped without node). Checked against the real file_conversion folder with a
+fake-DOM run (scratch/run_page.mjs): Inbox, Drafts and Done show.
 
 ## Plan: books-page (2026-12-01)
 Goal: one "Books" card opens a local Books page with three lists (Inbox → Drafts → Done) that

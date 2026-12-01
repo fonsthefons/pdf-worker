@@ -237,7 +237,7 @@ async function refresh() {
   if (!books.drafts.length) $("drafts").textContent = "No drafts.";
   $("done").replaceChildren(...books.done.map((b) => el("div", {className: "book"}, head(b),
     el("ul", {}, ...b.outputs.map((o) => el("li", {}, o.split("/").pop() + " ",
-      button("Show in Finder", () => post("reveal", {path: o}).catch((e) => say(e.message, true))))))),
+      button("Show in Finder", () => post("reveal", {path: o}).catch((e) => say(e.message, true)))))),
     el("div", {className: "row"},
       button("Summarise", () => summarise(b.name)),
       button("Send to Kindle", () => queue("kindle", {name: b.name})),
