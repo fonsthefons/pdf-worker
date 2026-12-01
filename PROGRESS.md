@@ -15,6 +15,13 @@ Browser check: Playwright (Node, `programs/.tmp/pw`) can drive Dia headless
 the page. It showed Summarise failing on books finished before 2026-11-23 (no blocks file); the
 page now says to Reopen, Prepare and Finish them (`fix/books-old-blocks`).
 
+## EPUB: headings linked to the contents (2026-12-01, `fix/epub-nav-links`)
+The Four Loves (HarperCollins EPUB): every chapter heading is `<a href="nav.xhtml#rch-1">`,
+and "I", "II"... matched the note-marker pattern, so the headings became notes `[^e1]` and
+the contents lost every chapter. `epub_reader`: an id inside hidden content (the nav) is never
+a note and a link to it becomes plain text. Rebuilt: 20 headings, 0 notes, chapters in the
+contents; page labels now start at 1 on chapter I. 616 fast tests pass.
+
 ## Plan: books-page (2026-12-01)
 Goal: one "Books" card opens a local Books page with three lists (Inbox → Drafts → Done) that
 takes every book from new to finished, in batches, so only the books that need a person get checked.

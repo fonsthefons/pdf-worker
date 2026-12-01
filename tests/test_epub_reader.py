@@ -83,6 +83,22 @@ def test_notes_become_pop_ups_and_front_matter_goes(tmp_path):
     assert "GUTENBERG" not in chapters and "print editions" not in chapters
 
 
+def test_headings_linked_back_to_the_contents_stay_headings(tmp_path):
+    """HarperCollins: each chapter's "I" heading links to its entry in the nav."""
+    nav = '<nav epub:type="toc"><ol><li><a id="r1" href="ch1.xhtml#c1">I</a></li></ol></nav>'
+    chapter = (
+        '<h2><a id="c1"/><a href="nav.xhtml#r1">I</a></h2>'
+        '<h2><a href="nav.xhtml#r1">INTRODUCTION</a></h2>' + "<p>Love begins here.</p>" * 40
+    )
+    source = _epub(tmp_path / "in.epub", {"nav.xhtml": nav, "ch1.xhtml": chapter})
+    report = rebuild_epub(source, tmp_path / "out.epub")
+
+    assert report.stats.notes == 0
+    with zipfile.ZipFile(tmp_path / "out.epub") as zf:
+        text = "".join(zf.read(n).decode() for n in zf.namelist() if "/c0" in n)
+    assert ">I</h" in text and ">INTRODUCTION</h" in text and "noteref" not in text
+
+
 def _point(title: str, src: str, inner: str = "") -> str:
     label = f"<navLabel><text>{title}</text></navLabel>"
     return f'<navPoint>{label}<content src="{src}"/>{inner}</navPoint>'

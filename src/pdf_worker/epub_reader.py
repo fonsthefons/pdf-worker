@@ -300,6 +300,7 @@ class _Scan:
     ids: dict[str, str] = field(default_factory=dict)  # id -> tag
     places: dict[str, int] = field(default_factory=dict)  # id -> _place of its tag
     with_heading: set[str] = field(default_factory=set)  # ids of elements holding one
+    hidden_ids: set[str] = field(default_factory=set)  # ids inside hidden content (the nav)
     links: list[_Link] = field(default_factory=list)
     chars: int = 0
     link_chars: int = 0
@@ -323,6 +324,8 @@ class _Scanner(HTMLParser):
         if element_id:
             self.scan.ids.setdefault(element_id, tag)
             self.scan.places.setdefault(element_id, _place(self))
+            if self.hidden:
+                self.scan.hidden_ids.add(element_id)
         if tag in _HEADINGS and not self.hidden:
             self.scan.headings += 1
             self.scan.with_heading.update(i for _, i, _ in self.stack if i)
@@ -475,6 +478,8 @@ def _find_notes(
                 continue
             if tag in _HEADINGS or tag == "body" or ref.target[1] in target_scan.with_heading:
                 continue  # a link to a chapter, not a note
+            if ref.target[1] in target_scan.hidden_ids:
+                continue  # a heading linked back to the contents (nav): "I" is no marker
             if ref.target not in notes:
                 notes[ref.target] = label = f"e{len(notes) + 1}"
                 markers[label] = marker
@@ -650,6 +655,10 @@ class _Reader(HTMLParser):
             self.hidden = len(self.stack)  # the marker, or the back link's "<<"
         elif urlsplit(href).scheme in ("http", "https"):
             self.links.append((len(self.buffer), uri_target(href)))
+        elif target and target[0] in self.book.scans and (
+            target[1] in self.book.scans[target[0]].hidden_ids
+        ):
+            self.links.append((-1, ""))  # into the dropped contents (nav): plain text
         elif target and target[0] in self.book.index:
             # The writer goes to the first block ending past the target's tag.
             place = self.book.scans[target[0]].places.get(target[1], 0) if target[1] else 0
