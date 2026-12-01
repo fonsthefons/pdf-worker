@@ -219,6 +219,11 @@ def drafted(folder):
     return folder
 
 
+def test_old_books_without_blocks_say_how_to_summarise(books):
+    with pytest.raises(PdfWorkerError, match="press Reopen, then Prepare"):
+        books.outline("c.pdf")  # finished, no work folder blocks
+
+
 class EstimateChat:
     left = 100
 
