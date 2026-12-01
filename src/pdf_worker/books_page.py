@@ -5,7 +5,6 @@ page as a side child (one at a time). Requests name books, never paths: every na
 looked up in ``inbox.books``."""
 
 import contextlib
-import glob
 import json
 import os
 import re
@@ -27,7 +26,7 @@ from pdf_worker.errors import PdfWorkerError
 
 PAGE = Path(__file__).with_name("books.html")
 TAIL = 40  # output lines kept per child
-KINDLE = ".kindle.epub"  # Send to Kindle's output in file_outbox, beside the book's .epub
+KINDLE = ".kindle.epub"  # Send to Kindle's output in the book's file_outbox folder
 _URL_RE = re.compile(r"http://127\.0\.0\.1:\d+/")
 SIDE = ("review", "mark")  # Check words / Teach layout: a page of their own, not queued
 
@@ -76,6 +75,7 @@ class Books:
 
     def __init__(self, root: str | Path, start: Callable[[list[str]], Child] = Child):
         self.root, self.start = Path(root).resolve(), start
+        inbox.tidy_outbox(self.root)  # earlier runs' loose files into their book's folder
         self.jobs: list[dict] = []  # this session's jobs: action, name, args, state, child
         self.side: dict | None = None  # the open review/mark page: action, name, child
         self.ended = 0  # jobs ended; the page reloads the lists when it changes
@@ -83,16 +83,7 @@ class Books:
         threading.Thread(target=self._work, daemon=True).start()
 
     def books(self) -> dict:
-        found = inbox.books(self.root)
-        outbox = self.root / inbox.OUTBOX
-        for book in found["done"]:
-            stem = inbox._stem(Path(book["original"]))
-            kindle = outbox / (stem + KINDLE)
-            if kindle.exists():
-                book["outputs"].append(str(kindle))
-            for made in sorted(outbox.glob(glob.escape(stem) + ".summary-*")):
-                if made.is_file() and not made.name.endswith(inbox.BLOCKS):
-                    book["outputs"].append(str(made))
+        found = inbox.books(self.root)  # a done book's outputs: all its folder holds
         return found | {
             "folder": str(self.root),
             "formats": list(inbox.FORMATS),
@@ -216,13 +207,14 @@ class Books:
             self._stop_side(name)  # its decisions would be lost under the AI's edits
             return self._queue([(action, name, ["settle", pdf])])
         if action == "kindle":
-            stem = inbox._stem(Path(book("done", name)["original"]))
-            ready = self.root / inbox.OUTBOX / f"{stem}.epub"
+            done = book("done", name)
+            stem, folder = inbox._stem(Path(done["original"])), Path(done["folder"])
+            ready = folder / f"{stem}.epub"
             if ready.exists():  # already Kindle-ready: nothing to convert
                 subprocess.run(["open", "-R", str(ready)], check=False)
                 return {"shown": str(ready)}
             pdf = self.root / inbox.WORK / name / f"{stem}.pdf"  # never the raw original
-            output = self.root / inbox.OUTBOX / (stem + KINDLE)
+            output = folder / (stem + KINDLE)
             return self._queue([(action, name, ["kindle", str(pdf), "-o", str(output)])])
         if action == "reopen":
             book("done", name)
@@ -234,8 +226,13 @@ class Books:
         if action in SIDE:
             return {"url": self._open_side(action, name, book("drafts", name)["review_pdf"])}
         if action == "reveal":
-            path = data.get("path")
-            if path not in {o for item in self.books()["done"] for o in item["outputs"]}:
+            path, found = data.get("path"), self.books()
+            folders = {item["folder"] for item in found["done"] + found["drafts"]}
+            if path in folders:  # a book's folder: opened in the Finder
+                Path(path).mkdir(parents=True, exist_ok=True)
+                subprocess.run(["open", path], check=False)
+                return {"shown": path}
+            if path not in {o for item in found["done"] for o in item["outputs"]}:
                 raise PdfWorkerError("not an output of a finished book")
             subprocess.run(["open", "-R", path], check=False)
             return {"shown": path}

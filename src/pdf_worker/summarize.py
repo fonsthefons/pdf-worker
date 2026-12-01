@@ -366,11 +366,12 @@ def summary_name(stem: str, level: int | str, nodes: list[Node]) -> str:
     return f"{stem}.summary-{level}{chosen}"
 
 
-def default_out_dir(blocks_path: str | Path) -> Path:
-    """``<root>/file_outbox`` for a work folder's blocks file, else its own folder."""
+def default_out_dir(blocks_path: str | Path, stem: str) -> Path:
+    """``<root>/file_outbox/<stem>`` (the book's folder) for a blocks file or text in a
+    work folder, else its own folder."""
     folder = Path(blocks_path).parent
     if folder.parent.name == WORK:
-        return folder.parent.parent / OUTBOX
+        return folder.parent.parent / OUTBOX / stem
     return folder
 
 

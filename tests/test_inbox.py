@@ -89,22 +89,24 @@ def test_born_digital_pdf_and_epub_are_finished_in_one_run(make_pdf, tmp_path):
 
     assert results == {"book.epub": "finished", "notes.docx": "skipped", "sample.pdf": "finished"}
     out = root / inbox.OUTBOX
-    assert sorted(p.name for p in out.iterdir()) == [
-        "book.epub",
-        "book.pdf",
-        "drafts",
-        "sample.epub",
-        "sample.pdf",
-        "sample.typ",  # an EPUB input gives EPUB + PDF only; its cover is text, no picture
+    # One folder per book, nothing loose; a skipped file gets none.
+    assert sorted(str(p.relative_to(out)) for p in out.rglob("*")) == [
+        "book",
+        "book/book.epub",
+        "book/book.pdf",
+        "sample",
+        "sample/sample.epub",
+        "sample/sample.pdf",
+        "sample/sample.typ",  # an EPUB input gives EPUB + PDF only; its cover is text
     ]
-    assert epub_mimetype.problem(out / "book.epub") is None
-    assert epub_mimetype.problem(out / "sample.epub") is None
+    assert epub_mimetype.problem(out / "book" / "book.epub") is None
+    assert epub_mimetype.problem(out / "sample" / "sample.epub") is None
     # Every EPUB has its contents as a page; an EPUB input's PDF is laid out like a
     # converted PDF's: with an outline.
     for stem in ("book", "sample"):
-        with zipfile.ZipFile(out / f"{stem}.epub") as z:
+        with zipfile.ZipFile(out / stem / f"{stem}.epub") as z:
             assert '<itemref idref="nav"/>' in z.read("OEBPS/content.opf").decode()
-    with pymupdf.open(out / "book.pdf") as pdf:
+    with pymupdf.open(out / "book" / "book.pdf") as pdf:
         assert pdf.get_toc()
     assert sorted(p.name for p in (root / inbox.WORK / inbox.CONVERTED).iterdir()) == [
         "book.epub",
@@ -168,14 +170,17 @@ def test_book_to_review_waits_in_drafts_until_reviewed(make_pdf, tmp_path, monke
     root = tmp_path / "root"
     (root / inbox.INBOX).mkdir(parents=True)
     os.replace(make_pdf(TEXT), root / inbox.INBOX / "sample.pdf")
-    drafts, work = root / inbox.OUTBOX / inbox.DRAFTS, root / inbox.WORK / "sample.pdf"
+    out = root / inbox.OUTBOX / "sample"
+    drafts, work = out / inbox.DRAFTS, root / inbox.WORK / "sample.pdf"
 
     [first] = inbox.process(root)
     assert first.state == "draft"
     assert {"sample.epub", "sample.pdf", "sample.typ"} <= {p.name for p in drafts.iterdir()}
     assert (root / inbox.INBOX / "sample.pdf").exists()
 
-    assert inbox.books(root)["drafts"][0]["layout"] == {"doubtful_pages": 0}
+    [draft] = inbox.books(root)["drafts"]
+    assert draft["layout"] == {"doubtful_pages": 0}
+    assert draft["folder"] == str(drafts)
 
     [second] = inbox.process(root)  # no decisions saved since the draft
     assert second.state == "waiting"
@@ -191,9 +196,9 @@ def test_book_to_review_waits_in_drafts_until_reviewed(make_pdf, tmp_path, monke
     assert "grade " in third.detail
     assert "**Grade" in (work / "report.md").read_text()
     assert "Text: the PDF's own text layer" in (work / "report.md").read_text()
-    assert list(drafts.iterdir()) == []
-    assert (root / inbox.OUTBOX / "sample.epub").exists()
-    assert (root / inbox.OUTBOX / "sample.typ").exists()
+    assert not drafts.exists()
+    assert (out / "sample.epub").exists()
+    assert (out / "sample.typ").exists()
     assert (root / inbox.WORK / inbox.CONVERTED / "sample.pdf").exists()
     assert not (work / inbox.DRAFT_MARK).exists()
     assert (work / f"sample{inbox.BLOCKS}").exists()
@@ -247,7 +252,7 @@ def test_one_book_with_its_formats_kept_for_the_rebuild(make_pdf, tmp_path, monk
 
     assert first.state == "draft"
     assert book.exists()  # copied, not moved
-    drafts = root / inbox.OUTBOX / inbox.DRAFTS
+    drafts = root / inbox.OUTBOX / "sample" / inbox.DRAFTS
     assert sorted(p.name for p in drafts.iterdir()) == ["sample.md", "sample.searchable.pdf"]
     assert "My Title" in (drafts / "sample.md").read_text()
     work = root / inbox.WORK / "sample.pdf"
@@ -260,7 +265,9 @@ def test_one_book_with_its_formats_kept_for_the_rebuild(make_pdf, tmp_path, monk
 
     assert second.state == "finished"
     out = root / inbox.OUTBOX
-    assert sorted(p.name for p in out.iterdir()) == ["drafts", "sample.md", "sample.searchable.pdf"]
+    assert sorted(p.name for p in out.iterdir()) == ["sample"]
+    made = sorted(p.name for p in (out / "sample").iterdir())
+    assert made == ["sample.md", "sample.searchable.pdf"]
     assert (root / inbox.INBOX / "other.pdf").exists()  # not processed
 
 
@@ -277,13 +284,8 @@ def test_a_folder_of_copies_is_built_from_the_best_one(make_pdf, tmp_path):
     assert (result.name, result.state) == ("My Book", "finished")
     assert result.detail.startswith("copy used: good.pdf (2 pages, OCR: none")
     assert "not used: empty.pdf" in result.detail
-    out = root / inbox.OUTBOX
-    assert sorted(p.name for p in out.iterdir()) == [
-        "My Book.epub",
-        "My Book.pdf",
-        "My Book.typ",
-        "drafts",
-    ]
+    out = root / inbox.OUTBOX / "My Book"
+    assert sorted(p.name for p in out.iterdir()) == ["My Book.epub", "My Book.pdf", "My Book.typ"]
     work = root / inbox.WORK
     assert "copy used: good.pdf" in (work / "My Book" / "report.md").read_text()
     assert sorted(p.name for p in (work / inbox.CONVERTED / "My Book").iterdir()) == [
@@ -330,12 +332,14 @@ def test_clean_keeps_the_inbox_books_and_the_finished_files(tmp_path):
     root = tmp_path / "root"
     work, outbox = root / inbox.WORK, root / inbox.OUTBOX
     for folder in (root / inbox.INBOX, work / "waiting.pdf", work / "done.pdf",
-                   work / inbox.CONVERTED, outbox / inbox.DRAFTS):  # fmt: skip
+                   work / inbox.CONVERTED, outbox / "waiting" / inbox.DRAFTS,
+                   outbox / "gone" / inbox.DRAFTS, outbox / "done"):  # fmt: skip
         folder.mkdir(parents=True)
     for path in (root / inbox.INBOX / "waiting.pdf", work / "waiting.pdf" / "waiting.pdf",
                  work / "done.pdf" / "done.pdf", work / inbox.CONVERTED / "done.pdf",
-                 outbox / inbox.DRAFTS / "waiting.epub", outbox / inbox.DRAFTS / "gone.epub",
-                 outbox / "done.epub"):  # fmt: skip
+                 outbox / "waiting" / inbox.DRAFTS / "waiting.epub",
+                 outbox / "gone" / inbox.DRAFTS / "gone.epub",
+                 outbox / "done" / "done.epub"):  # fmt: skip
         path.write_text("x")
 
     found = inbox.cleanable(root)
@@ -344,15 +348,49 @@ def test_clean_keeps_the_inbox_books_and_the_finished_files(tmp_path):
     assert found == [
         work / "converted" / "done.pdf",
         work / "done.pdf",
-        outbox / inbox.DRAFTS / "gone.epub",
+        outbox / "gone" / inbox.DRAFTS,
     ]
     left = sorted(str(p.relative_to(root)) for p in root.rglob("*") if p.is_file())
     assert left == [
         "file_inbox/waiting.pdf",
-        "file_outbox/done.epub",
-        "file_outbox/drafts/waiting.epub",
+        "file_outbox/done/done.epub",
+        "file_outbox/waiting/drafts/waiting.epub",
         "file_work/waiting.pdf/waiting.pdf",
     ]
+
+
+def test_tidy_moves_loose_outputs_into_their_books_folders(tmp_path):
+    root = tmp_path / "root"
+    outbox = root / inbox.OUTBOX
+    for folder in (root / inbox.INBOX, root / inbox.WORK / inbox.CONVERTED,
+                   outbox / inbox.DRAFTS / "Book 2_images"):  # fmt: skip
+        folder.mkdir(parents=True)
+    (root / inbox.INBOX / "Book 2.pdf").write_text("x")
+    (root / inbox.WORK / inbox.CONVERTED / "Book.epub").write_text("x")
+    for name in ("Book.epub", "Book.pdf", "Book.summary-0.md", "Book.kindle.epub",
+                 "Book 2.searchable.pdf", "drafts/Book 2.typ",
+                 "pasted-1.summary-0.md", f"pasted-1.summary-0{inbox.BLOCKS}",
+                 "Gone.kindle.epub", "drafts/Gone.pdf"):  # fmt: skip
+        (outbox / name).write_text("x")
+
+    inbox.tidy_outbox(root)
+
+    left = sorted(str(p.relative_to(outbox)) for p in outbox.rglob("*") if p.is_file())
+    assert left == [
+        "Book 2/Book 2.searchable.pdf",
+        "Book 2/drafts/Book 2.typ",
+        "Book/Book.epub",
+        "Book/Book.kindle.epub",
+        "Book/Book.pdf",
+        "Book/Book.summary-0.md",
+        # No book claims these: a folder by their own name.
+        "Gone/Gone.kindle.epub",
+        "Gone/drafts/Gone.pdf",
+        f"pasted-1/pasted-1.summary-0{inbox.BLOCKS}",
+        "pasted-1/pasted-1.summary-0.md",
+    ]
+    assert (outbox / "Book 2" / inbox.DRAFTS / "Book 2_images").is_dir()
+    assert not (outbox / inbox.DRAFTS).exists()
 
 
 def test_the_sentence_check_is_on_for_scans_unless_turned_off(make_pdf, tmp_path, monkeypatch):
@@ -403,8 +441,9 @@ def test_books_finish_and_reopen(make_pdf, tmp_path, monkeypatch):
     assert held["report"] == str(work / "report.md")
     assert held["review_pdf"] == str(work / "held.pdf")
     [ok] = listed["done"]
-    out = root / inbox.OUTBOX
+    out = root / inbox.OUTBOX / "ok"
     assert ok["name"] == "ok.pdf"
+    assert ok["folder"] == str(out)
     assert ok["outputs"] == [str(out / f"ok.{e}") for e in ("epub", "pdf", "typ")]
     assert ok["original"] == str(root / inbox.WORK / inbox.CONVERTED / "ok.pdf")
 
@@ -414,7 +453,7 @@ def test_books_finish_and_reopen(make_pdf, tmp_path, monkeypatch):
     ]
     [done] = inbox.process(root, book=root / inbox.INBOX / "held.pdf", finish=True)
     assert done.state == "finished"
-    assert (out / "held.epub").exists()
+    assert (root / inbox.OUTBOX / "held" / "held.epub").exists()
     # finish without a draft is a normal run
     [fresh] = inbox.process(root, book=root / inbox.INBOX / "new.pdf", finish=True)
     assert fresh.state == "finished"

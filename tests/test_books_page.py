@@ -144,11 +144,11 @@ def test_kindle_never_reads_the_original(books, folder, monkeypatch):
     root = folder.resolve()
     assert books.jobs[0]["args"] == [
         "kindle", str(root / inbox.WORK / "c.pdf" / "c.pdf"),
-        "-o", str(root / inbox.OUTBOX / "c.kindle.epub"),
+        "-o", str(root / inbox.OUTBOX / "c" / "c.kindle.epub"),
     ]  # fmt: skip
     books.jobs[0]["state"] = "done"
-    (root / inbox.OUTBOX).mkdir()
-    ready = root / inbox.OUTBOX / "c.epub"
+    (root / inbox.OUTBOX / "c").mkdir(parents=True)
+    ready = root / inbox.OUTBOX / "c" / "c.epub"
     ready.touch()
     assert books.act("kindle", {"name": "c.pdf"}) == {"shown": str(ready)}
     assert shown == [["open", "-R", str(ready)]] and len(books.jobs) == 1
@@ -297,9 +297,18 @@ def test_summarise_refuses_bad_choices(books, drafted):
     assert not books.jobs
 
 
-def test_done_lists_summaries(books, folder):
-    outbox = folder / inbox.OUTBOX
-    outbox.mkdir()
-    for name in ("c.summary-1.md", f"c.summary-1{inbox.BLOCKS}", "cc.summary-0.md"):
-        (outbox / name).touch()
-    assert books.books()["done"][0]["outputs"] == [str(outbox.resolve() / "c.summary-1.md")]
+def test_done_lists_its_folder_and_opens_it(books, folder, monkeypatch):
+    shown = []
+    monkeypatch.setattr(books_page.subprocess, "run", lambda args, **kw: shown.append(args))
+    mine, other = folder / inbox.OUTBOX / "c", folder / inbox.OUTBOX / "cc"
+    mine.mkdir(parents=True)
+    other.mkdir()
+    for path in (mine / "c.summary-1.md", mine / f"c.summary-1{inbox.BLOCKS}", other / "cc.md"):
+        path.touch()
+    [done] = books.books()["done"]
+    assert done["outputs"] == [str(mine.resolve() / "c.summary-1.md")]
+    assert done["folder"] == str(mine.resolve())
+    assert books.act("reveal", {"path": done["folder"]}) == {"shown": done["folder"]}
+    assert shown == [["open", done["folder"]]]
+    with pytest.raises(PdfWorkerError):
+        books.act("reveal", {"path": str(other)})  # no book's folder

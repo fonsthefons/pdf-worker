@@ -206,6 +206,13 @@ function head(book) {
             el("span", {className: "muted", textContent: book.kind}), stateOf(book.name));
 }
 
+// A book's folder in file_outbox (its drafts/ folder for a draft), shown and opened in Finder.
+function folderRow(path, label) {
+  return el("div", {className: "row"},
+    el("span", {className: "muted", textContent: "📁 " + path.split("/").slice(-2).join("/") + "/"}),
+    button(label, () => post("reveal", {path}).catch((e) => say(e.message, true))));
+}
+
 async function refresh() {
   const books = await (await fetch("/books.json")).json();
   $("folder").textContent = books.folder;
@@ -226,7 +233,7 @@ async function refresh() {
     let what = `${b.words} words to check`;
     if (b.layout) what += ` · ${b.layout.doubtful_pages} pages with odd layout`;
     if (b.optional) what += ` (${b.optional} optional)`;
-    return el("div", {className: "book"}, head(b),
+    return el("div", {className: "book"}, head(b), folderRow(b.folder, "Open drafts folder"),
       el("div", {className: "row"}, el("span", {textContent: what}),
         button("AI fix words", () => queue("settle", {name: b.name})),
         button("Check words", () => openSide("review", b.name)),
@@ -236,6 +243,7 @@ async function refresh() {
   }));
   if (!books.drafts.length) $("drafts").textContent = "No drafts.";
   $("done").replaceChildren(...books.done.map((b) => el("div", {className: "book"}, head(b),
+    folderRow(b.folder, "Open folder"),
     el("ul", {}, ...b.outputs.map((o) => el("li", {}, o.split("/").pop() + " ",
       button("Show in Finder", () => post("reveal", {path: o}).catch((e) => say(e.message, true)))))),
     el("div", {className: "row"},
