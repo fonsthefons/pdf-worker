@@ -1431,7 +1431,8 @@ def _add_summarize_command(subparsers: argparse._SubParsersAction) -> None:
     parser.add_argument(
         "--prompt",
         default=summ.SYSTEM,
-        help="The instructions sent with every request; {percent} and {lang} are filled in. "
+        help="The instructions sent with every request; {percent}, {lang} (code) and {language} "
+        "(name) are filled in. "
         "Edit them to change what the summary keeps.",
     )
     parser.add_argument(

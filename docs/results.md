@@ -535,3 +535,26 @@ list; a down ernie is waited for (30 s to 10 min, ~18.5 min in all). Measured wi
 
 All in the expected bands. (d): Lecciones' outline is flat, so its largest leaf (2,554 words, two
 pieces) stood in for the planned 3,000-8,000-word one. No waits or fallbacks happened.
+
+## Round 6 (2026-12-01): prompt v3 (attribution, quotations, divisions, no padding)
+
+`SYSTEM` gained, from an outside review of the prompt: no interpretation or evaluation; the
+text's order; name the members of a division that is doctrine; tell the author apart from
+views reported, quoted or answered (an opponent, an objection) and never give a rejected view
+as the author's; quote exactly, say who, translate faithfully, never make one up; keep an
+analogy that is a step of the argument; don't pad; no closing remark; the language by name
+(`{language}`). Pieces before the last are told "don't add a conclusion". Same text and CLI as
+round 5 (a) (`--detail full --keep-bold --lang es --fresh`), one run each, outputs in
+`scratch/summ_prompt3/{old,new}/`.
+
+| Prompt | Words out | Share | Requests | Model |
+|---|---|---|---|---|
+| v2 (old) | 2,021 | 32% | 5 | ernie 5/5 |
+| v3 (new) | 2,017 | 32% | 5 | ernie 5/5 |
+
+Read side by side: the length is unchanged. v3 names the seven liberal arts (v2 only "las siete
+Artes Liberales"), credits «puerto de refugio» to Menandro, and keeps Boethius's Philosophy apart
+from the author's comment ("la Filosofía dice a Boecio... El autor comenta"), where v2 blurred
+them. Neither adds outside knowledge or invents a quotation. v3 drops a few sub-points of "lo
+humano hay que conquistarlo" (treating others humanely) and once mixes scripts (λογικón).
+Adopted as `PROMPT_VERSION = 3`: cached summaries are asked again.

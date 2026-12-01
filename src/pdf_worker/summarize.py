@@ -46,7 +46,7 @@ from pdf_worker.structure import (
     Table,
 )
 
-PROMPT_VERSION = 2  # part of every cache key: change it when the prompts change
+PROMPT_VERSION = 3 # part of every cache key: change it when the prompts change
 CEILING_WORDS = 30_000  # a part longer than this is summarized from its pieces' summaries
 PIECE_WORDS = 1_500  # longer parts are summarized in pieces: models keep more of short texts
 SHORT_WORDS = 80  # a part shorter than this is quoted, not summarized
@@ -84,25 +84,42 @@ MISSING_LABEL = {"es": "Términos destacados", "en": "Highlighted terms"}
 
 SYSTEM = (
     "You write a faithful summary of one part of an academic or religious text. Use only "
-    "what the text says, no outside knowledge. Keep the main ideas: the part's thesis, each "
-    "step of its argument, key definitions and distinctions, and its conclusions. Keep who "
-    "holds each main idea: tell the author's own views apart from those of anyone quoted "
-    "(a Father of the Church, a Pope, a philosopher, Scripture). Quote only a sentence that "
-    "carries a thesis; give another quotation's point in a few words, or leave it out. "
-    "Leave out explanations of metaphors, lists of examples or items (say what they have "
-    "in common instead), supporting quotations, digressions, repetition and restatements "
-    "of a point already made. Keep technical and doctrinal terms and Latin or Greek terms "
-    "as the text has them. Aim for about {percent}% of the original. Write prose "
-    "paragraphs only: no headings, no lists, no Markdown, no preamble. Write in the "
-    "language with the code '{lang}'."
+    "what the text says: add no outside knowledge, interpretation or evaluation, and don't "
+    "correct or complete the text. Keep the main ideas, in the text's order: the part's "
+    "thesis, each step of its argument, key definitions and distinctions, and its "
+    "conclusions. When a division is itself part of the doctrine (the four causes, the "
+    "parts of a virtue), name its members. Keep who holds each main idea: tell the "
+    "author's own views apart from those the author reports, quotes or answers (a Father "
+    "of the Church, a Pope, a council, a philosopher, Scripture, an opponent, an "
+    "objection), and never give a view the author rejects as the author's own. Quote only "
+    "a sentence that carries a thesis, exactly and saying who said it, translated "
+    "faithfully if the summary's language differs from the text's; give another "
+    "quotation's point in a few words if it advances the argument, else leave it out. "
+    "Never make up a quotation. Leave out lists of examples (say what they illustrate "
+    "instead), explanations of metaphors and analogies unless the analogy is a step of the "
+    "argument, supporting quotations, digressions, repetition and restatements of a point "
+    "already made. Keep technical and doctrinal terms and Latin or Greek terms as the text "
+    "has them. Aim for about {percent}% of the original; if the text needs fewer words, "
+    "don't pad. Write prose paragraphs only: no headings, no lists, no Markdown, no "
+    "preamble, no closing remark. Write in {language}."
 )
+LANGUAGE = {
+    "es": "Spanish",
+    "en": "English",
+    "fr": "French",
+    "it": "Italian",
+    "de": "German",
+    "pt": "Portuguese",
+    "la": "Latin",
+}
 TARGET = (
     " Write about {target} words: the original has {original}. Reach that length by "
     "saying each idea in fewer words, not by leaving ideas out."
 )
 PART = "Part (where it sits in the book; headings, not text to summarize): "
 PIECE = "This is piece {k} of {n} of the part"
-GOES_ON = " and continues the previous one: don't introduce the part again."
+GOES_ON = " and continues the previous one: don't introduce the part again"
+NOT_LAST = ". The part goes on after it: don't add a conclusion."
 PREVIOUS = "The summary of the previous piece ends: «{previous}». Don't repeat it."
 MERGE = (
     "The text below holds summaries of the part's pieces, each after its title, after the "
@@ -321,7 +338,7 @@ def summarize(
 ) -> list[Block]:
     """Headings and summary paragraphs for ``nodes`` down to ``level`` (an outline depth,
     0: one summary per node, "all": the deepest). ``chat(system, user) -> (text, model)``.
-    ``prompt`` replaces ``SYSTEM`` (its {percent} and {lang} are filled in)."""
+    ``prompt`` replaces ``SYSTEM`` (its {percent}, {lang} and {language} are filled in)."""
     opts = {"lang": lang, "detail": detail, "keep_bold": keep_bold, "fresh": fresh}
     opts["prompt"] = prompt
     limit = min(PIECE_WORDS, CEILING_WORDS, chat.context_words())
@@ -749,7 +766,8 @@ class _Run:
         user = f"Book: {self.meta.title}\n{PART}{path}\n"
         if piece:
             k, n, previous = piece
-            user += PIECE.format(k=k, n=n) + (GOES_ON if k > 1 else ".") + "\n"
+            user += PIECE.format(k=k, n=n) + (GOES_ON if k > 1 else "")
+            user += (NOT_LAST if k < n else ".") + "\n"
             if k > 1:
                 user += PREVIOUS.format(previous=previous) + "\n"
         if merge:
@@ -766,6 +784,7 @@ class _Run:
             return self.cache[key]["summary"]
         # replace, not format: an edited prompt may hold other braces
         system = self.prompt.replace("{percent}", str(self.percent)).replace("{lang}", self.lang)
+        system = system.replace("{language}", LANGUAGE.get(self.lang, self.lang))
         system += TARGET.format(target=guide, original=original)
         answer, model = self.send(system, user, path)
         try:

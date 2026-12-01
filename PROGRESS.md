@@ -1,5 +1,15 @@
 # Progress
 
+## Summary prompt v3 (2026-12-01, branch `feature/summary-prompt-v3`)
+Applied an outside review of `summarize.SYSTEM` (points already covered in code skipped: word
+target, PDF noise, outline-based parts, input marking). Added: no interpretation, text order,
+name doctrinal divisions, rejected views / objections never the author's, exact quotations
+(translated, never invented), analogies that carry the argument, no padding, `{language}` (name,
+`LANGUAGE` map; `{lang}` still the code for edited prompts), `NOT_LAST` for pieces before the
+last. `PROMPT_VERSION` 2 → 3. Measured A/B with the CLI on Apuntes `I. > 1.`: both 32%, v3
+better at attribution (docs/results.md, round 6). Files: summarize.py, cli.py (help),
+tests/test_summarize.py.
+
 ## Books page (2026-12-01, branch `feature/books-page`)
 One "Books" card opens `pdf-worker books`: Inbox → Drafts → Done, jobs queued one at a time.
 New: `inbox.books/reopen`, `process --finish`, `settle` (AI settles a draft's open words, language
