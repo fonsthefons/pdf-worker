@@ -263,6 +263,7 @@ def test_long_leaf_split_at_paragraph_ends(book, tmp_path):
     assert "p2" in chat.calls[1] and "Merge" in chat.calls[2]
     assert "piece 1 of 2 of the part. The part goes on after it: don't add" in chat.calls[0]
     assert "don't add a conclusion" not in chat.calls[1]
+    assert chat.calls[0].endswith("\n\n---\n\nWrite the summary in Spanish.")
     assert "previous" not in chat.calls[0]
     assert "This is piece 2 of 2 of the part and continues the previous one" in chat.calls[1]
     assert f"previous piece ends: «Final 1. {words(20)}». Don't repeat it." in chat.calls[1]

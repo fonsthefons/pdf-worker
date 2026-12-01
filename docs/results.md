@@ -558,3 +558,20 @@ from the author's comment ("la Filosofía dice a Boecio... El autor comenta"), w
 them. Neither adds outside knowledge or invents a quotation. v3 drops a few sub-points of "lo
 humano hay que conquistarlo" (treating others humanely) and once mixes scripts (λογικón).
 Adopted as `PROMPT_VERSION = 3`: cached summaries are asked again.
+
+Follow-up, same day: views the author rejects, and a summary in another language. Ratzinger,
+*Introducción al cristianismo* (Spanish), §58 "Soluciones sin salida" (927 words: the heresies
+rejected) and §68 "¿Jesús o Cristo?" (1,284 words: Harnack, Bultmann, "death of God" theology),
+`--detail full --lang en`, ernie. Script: `scratch/summ_prompt3/repeat.py`.
+
+| Prompt | Runs | §58 words (target 278) | §68 words (target 385) | Sections in Spanish |
+|---|---|---|---|---|
+| v2 (old) | 4 | 296-330 | 355-424 | 0 / 8 |
+| v3 | 4 | 317-385 | 419-457 | 3 / 8 (and once Harnack quoted in Spanish) |
+| v3 + "Write the summary in {language}." after the text | 4 | 282-385 | 362-400 | 0 / 8 |
+
+Attribution was good with every prompt: Harnack's and Bultmann's views are given as theirs and
+the author's judgment as his ("the author judges this uncritical"). With the instruction to
+write in {language} only in the instructions, ernie sometimes followed the text's language
+instead. Repeated after the text, the summaries were all in English, translated Harnack's
+sentence, and came close to the target length. Adopted: `LAST` in `summarize.py`.

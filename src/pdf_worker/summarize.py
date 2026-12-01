@@ -92,8 +92,8 @@ SYSTEM = (
     "author's own views apart from those the author reports, quotes or answers (a Father "
     "of the Church, a Pope, a council, a philosopher, Scripture, an opponent, an "
     "objection), and never give a view the author rejects as the author's own. Quote only "
-    "a sentence that carries a thesis, exactly and saying who said it, translated "
-    "faithfully if the summary's language differs from the text's; give another "
+    "a sentence that carries a thesis, saying who said it, and always in {language}: "
+    "translate it faithfully when the text is in another language; give another "
     "quotation's point in a few words if it advances the argument, else leave it out. "
     "Never make up a quotation. Leave out lists of examples (say what they illustrate "
     "instead), explanations of metaphors and analogies unless the analogy is a step of the "
@@ -119,7 +119,8 @@ TARGET = (
 PART = "Part (where it sits in the book; headings, not text to summarize): "
 PIECE = "This is piece {k} of {n} of the part"
 GOES_ON = " and continues the previous one: don't introduce the part again"
-NOT_LAST = ". The part goes on after it: don't add a conclusion."
+LAST = "\n\n---\n\nWrite the summary in {language}."
+NOT_LAST =". The part goes on after it: don't add a conclusion."
 PREVIOUS = "The summary of the previous piece ends: «{previous}». Don't repeat it."
 MERGE = (
     "The text below holds summaries of the part's pieces, each after its title, after the "
@@ -775,6 +776,8 @@ class _Run:
         if phrases:
             user += KEEP.format(phrases="; ".join(phrases)) + "\n"
         user += f"\n---\n\n{text}"
+        # said last too: with only the instructions, a Spanish text got Spanish summaries
+        user += LAST.format(language=LANGUAGE.get(self.lang, self.lang))
         mine = [self.prompt] if self.prompt != SYSTEM else []  # the usual prompt keeps old keys
         key = json.dumps(
             [PROMPT_VERSION, user, self.lang, self.detail, phrases, *mine], ensure_ascii=False
