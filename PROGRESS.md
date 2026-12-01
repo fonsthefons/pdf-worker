@@ -12,6 +12,8 @@ tests/test_summarize.py.
 Follow-up (`fix/summary-quote-language`): on Ratzinger in English, v3 answered in Spanish in 3 of
 8 sections; "Write the summary in {language}." after the text (`LAST`) fixed it (0 of 8, quotes
 translated, length on target). docs/results.md round 6 follow-up.
+Second follow-up (`fix/summary-paragraphs`, docs only): Spanish to Spanish is fine; "one paragraph
+per stage" fixes one-paragraph summaries but makes English ones overshoot, so not adopted.
 
 ## Books page (2026-12-01, branch `feature/books-page`)
 One "Books" card opens `pdf-worker books`: Inbox → Drafts → Done, jobs queued one at a time.
