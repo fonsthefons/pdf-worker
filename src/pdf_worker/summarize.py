@@ -245,6 +245,67 @@ def estimate(
     return _count(outline, nodes, level, cache_path, min(PIECE_WORDS, CEILING_WORDS), **opts)
 
 
+@dataclass
+class Check:
+    """What a run would send, from ``check``: requests not cached, with answers as long as
+    asked for; tokens estimated from words (``TOKENS_PER_WORD``)."""
+
+    requests: int
+    prompt_tokens: int  # all requests together
+    answer_tokens: int
+    biggest: int  # the largest request, prompt and answer
+    first: tuple[str, str] | None  # (system, user) of the first request; None: all cached
+
+    def blocked(self, limits: list[dict], left: int | None = None) -> str:
+        """Why the run can't go: no step of the AI's route holds the largest request (a
+        step whose size is unknown is taken to hold it), or fewer requests left today."""
+        if self.requests and limits and all(
+            s["context"] and s["context"] < self.biggest for s in limits
+        ):
+            sizes = ", ".join(f"{s['provider']}:{s['model']} {s['context']}" for s in limits)
+            return (
+                f"the largest request needs about {self.biggest} tokens, more than the AI "
+                f"holds ({sizes}); pick a bigger AI or summarize a deeper level"
+            )
+        if left is not None and self.requests > left:
+            return (
+                f"{self.requests} requests, but only {left} free ones are left today; "
+                "summarize fewer parts (--section) or wait for tomorrow"
+            )
+        return ""
+
+    def cost(self, limits: list[dict]) -> float | None:
+        """Dollars if the first paid step of the route answers everything; 0 if the route is
+        free, None if a step's price is unknown."""
+        for step in limits:
+            if step["price"] is None:
+                return None
+            if any(step["price"]):
+                prompt, answer = step["price"]
+                return (self.prompt_tokens * prompt + self.answer_tokens * answer) / 1e6
+        return 0.0
+
+
+def check(
+    outline: Outline, nodes: list[Node], level: int | str, chat, cache_path: str | Path, **opts
+) -> Check:
+    """The requests ``summarize`` would send to ``chat`` now, without sending any."""
+    opts = {"lang": None, "detail": "normal", "keep_bold": False, "fresh": False, **opts}
+    limit = min(PIECE_WORDS, CEILING_WORDS, chat.context_words())
+    counter = _Counter(limit, fill=True)
+    _Run(outline, counter, cache_path, limit, write=False, **opts).blocks(
+        _plan(outline, nodes, level)
+    )
+    tokens = [(_tokens(s) + _tokens(u), _tokens(a)) for s, u, a in counter.sent]
+    return Check(
+        len(tokens),
+        sum(p for p, _ in tokens),
+        sum(a for _, a in tokens),
+        max((p + a for p, a in tokens), default=0),
+        counter.sent[0][:2] if counter.sent else None,
+    )
+
+
 def summarize(
     outline: Outline,
     nodes: list[Node],
@@ -256,10 +317,13 @@ def summarize(
     keep_bold: bool = False,
     fresh: bool = False,
     on_progress: Callable[[int, int, str], None] | None = None,
+    prompt: str | None = None,
 ) -> list[Block]:
     """Headings and summary paragraphs for ``nodes`` down to ``level`` (an outline depth,
-    0: one summary per node, "all": the deepest). ``chat(system, user) -> (text, model)``."""
+    0: one summary per node, "all": the deepest). ``chat(system, user) -> (text, model)``.
+    ``prompt`` replaces ``SYSTEM`` (its {percent} and {lang} are filled in)."""
     opts = {"lang": lang, "detail": detail, "keep_bold": keep_bold, "fresh": fresh}
+    opts["prompt"] = prompt
     limit = min(PIECE_WORDS, CEILING_WORDS, chat.context_words())
     total = _count(outline, nodes, level, cache_path, limit, **opts)
     run = _Run(outline, chat, cache_path, limit, True, on_progress, total, **opts)
@@ -379,6 +443,10 @@ class ModelChat:
     def requests_left(self) -> int | None:
         return self.client.requests_left()
 
+    def limits(self) -> list[dict]:
+        """The current model as ``ai_client.limits`` gives it: free, sized by the catalog."""
+        return ai_client.limits(f"openrouter:{self.model or self._next()}")
+
 
 def _fitting_words(context: int) -> int:
     """Words of a part that fit ``context`` tokens, less the prompt and room for the answer."""
@@ -391,7 +459,7 @@ class RouteChat:
     provider that fails is skipped, never waited for."""
 
     def __init__(self, name: str):
-        self.route = ai_client.route(name)
+        self.name, self.route = name, ai_client.route(name)
         self.model: str | None = None  # provider:model of the last answer
         self.notes: list[str] = []
         self.answered: dict[str, int] = {}
@@ -420,6 +488,9 @@ class RouteChat:
 
     def requests_left(self) -> int | None:
         return None  # not known across providers
+
+    def limits(self) -> list[dict]:
+        return ai_client.limits(self.name)
 
 
 # The outline.
@@ -606,6 +677,7 @@ class _Run:
         self.lang = opts["lang"] or outline.meta.language
         self.detail, self.percent = opts["detail"], DETAIL[opts["detail"]]
         self.keep_bold, self.fresh = opts["keep_bold"], opts["fresh"]
+        self.prompt = opts.get("prompt") or SYSTEM
         self.on_progress, self.total, self.requests = on_progress, total, 0
 
     def blocks(self, plan: list[tuple]) -> list[Block]:
@@ -684,13 +756,15 @@ class _Run:
         if phrases:
             user += KEEP.format(phrases="; ".join(phrases)) + "\n"
         user += f"\n---\n\n{text}"
+        mine = [self.prompt] if self.prompt != SYSTEM else []  # the usual prompt keeps old keys
         key = json.dumps(
-            [PROMPT_VERSION, user, self.lang, self.detail, phrases], ensure_ascii=False
+            [PROMPT_VERSION, user, self.lang, self.detail, phrases, *mine], ensure_ascii=False
         )
         key = hashlib.sha256(key.encode("utf-8")).hexdigest()
         if not self.fresh and key in self.cache:
             return self.cache[key]["summary"]
-        system = SYSTEM.format(percent=self.percent, lang=self.lang)
+        # replace, not format: an edited prompt may hold other braces
+        system = self.prompt.replace("{percent}", str(self.percent)).replace("{lang}", self.lang)
         system += TARGET.format(target=guide, original=original)
         answer, model = self.send(system, user, path)
         try:
@@ -723,17 +797,90 @@ class _Run:
 
 
 class _Counter:
-    """A chat that answers nothing and counts: every part it is asked costs its retries."""
+    """A chat that counts and sends nothing. It answers nothing, so every part it is asked
+    costs its retries; with ``fill``, as many words as asked for, recorded in ``sent``."""
 
-    def __init__(self, context: int):
-        self.context, self.calls = context, 0
+    def __init__(self, context: int, fill: bool = False):
+        self.context, self.calls, self.fill = context, 0, fill
+        self.sent: list[tuple[str, str, str]] = []  # (system, user, answer)
 
     def __call__(self, system: str, user: str) -> tuple[str, str]:
         self.calls += 1
-        return "", ""
+        asked = re.search(r"Write about (\d+) words", system) if self.fill else None
+        answer = " ".join(["word"] * int(asked.group(1))) if asked else ""
+        self.sent.append((system, user, answer))
+        return answer, ""
 
     def context_words(self) -> int:
         return self.context
+
+
+def _tokens(text: str) -> int:
+    return round(len(text.split()) * TOKENS_PER_WORD)
+
+
+_LANG_WORDS = {
+    "es": {"el", "la", "los", "las", "que", "del", "por", "una", "con", "es"},
+    "en": {"the", "and", "of", "to", "is", "that", "it", "with", "for", "this"},
+    "fr": {"le", "les", "des", "est", "une", "dans", "qui", "pour", "pas", "du"},
+    "it": {"il", "che", "della", "una", "per", "sono", "gli", "non", "nel", "è"},
+    "de": {"der", "die", "und", "das", "ist", "nicht", "mit", "ein", "zu", "den"},
+    "pt": {"o", "os", "que", "não", "uma", "com", "para", "do", "da", "é"},
+}
+
+
+def _guess_language(text: str) -> str:
+    """The language whose common words the text uses most."""
+    # shortcut: common-word counts, fine for prose of a paragraph or more; --lang overrides it.
+    counts = dict.fromkeys(_LANG_WORDS, 0)
+    for word in re.findall(r"\w+", text[:20_000].casefold()):
+        for lang, common in _LANG_WORDS.items():
+            counts[lang] += word in common
+    return max(counts, key=counts.get)
+
+
+TEXT_SUFFIXES = (".md", ".txt")
+
+
+def text_outline(path: str | Path) -> Outline:
+    """A .md or .txt file as an outline: Markdown "#" headings make the parts; text before
+    the first heading (or a text without any) is a part named after the first heading or
+    the file. Its title is that name, its language guessed."""
+    path = Path(path)
+    text = path.read_text("utf-8")
+    first = re.search(r"^#{1,6}\s+(.+)$", text, re.MULTILINE)
+    title = first.group(1).strip() if first else path.stem
+    root = Node("", 0)
+    stack, paragraph = [root], []
+
+    def flush():
+        if paragraph:
+            stack[-1].paragraphs.append(" ".join(paragraph))
+            paragraph.clear()
+
+    for line in text.splitlines():
+        heading = re.match(r"(#{1,6})\s+(.+)", line.strip())
+        if heading:
+            flush()
+            level = len(heading.group(1))
+            while stack[-1] is not root and stack[-1].level >= level:
+                stack.pop()
+            node = Node(heading.group(2).strip(), level)
+            stack[-1].children.append(node)
+            stack.append(node)
+        elif not line.strip():
+            flush()
+        else:
+            if stack[-1] is root:  # text before any heading
+                node = Node(title, 1)
+                root.children.append(node)
+                stack.append(node)
+            paragraph.append(line.strip())
+    flush()
+    _link(root, 0)
+    for number, node in enumerate(_walk(root), 1):
+        node.number = number
+    return Outline(Metadata(title, language=_guess_language(text)), root)
 
 
 def _count(outline, nodes, level, cache_path, limit, **opts) -> int:

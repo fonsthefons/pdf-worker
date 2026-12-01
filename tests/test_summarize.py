@@ -513,6 +513,54 @@ def test_route_chat_no_answer_is_a_summarize_error(monkeypatch):
         sm.RouteChat("summary")("s", "u")
 
 
+def test_text_outline_from_markdown_and_plain_text(tmp_path):
+    md = tmp_path / "notes.md"
+    md.write_text(
+        f"Intro {words(5)}\n\n# Uno\n{words(20)}\nmore\n\n## A\n{words(5)}\n\n# Dos\n{words(3)}\n"
+    )
+    outline = sm.text_outline(md)
+    assert [(n.title, n.depth) for n in outline.nodes()] == [
+        ("Uno", 1), ("Uno", 1), ("A", 2), ("Dos", 1)
+    ]  # fmt: skip
+    assert outline.nodes()[1].paragraphs == [f"{words(20)} more"]
+    assert (outline.meta.title, outline.meta.language) == ("Uno", "es")
+    txt = tmp_path / "plain.txt"
+    txt.write_text("The cause of the war and the end of it.\n\nIt was long.")
+    outline = sm.text_outline(txt)
+    assert [n.title for n in outline.nodes()] == ["plain"] and outline.meta.language == "en"
+
+
+def test_check_counts_tokens_and_blocks_what_no_step_holds(book, tmp_path):
+    outline = sm.load_outline(book(example_tree()))
+    found = sm.check(outline, outline.root.children, 0, FakeChat(), tmp_path / "c.json")
+    assert found.requests == 2 and found.first[1].startswith("Book: El libro")  # no retries
+    assert found.biggest <= found.prompt_tokens + found.answer_tokens
+    assert "Aim for about 15%" in found.first[0]
+    small = [{"provider": "groq", "model": "m", "context": 10, "price": (0.0, 0.0)}]
+    big = [{"provider": "x", "model": "y", "context": None, "price": (1.0, 2.0)}]
+    assert "more than the AI holds (groq:m 10)" in found.blocked(small)
+    assert found.blocked(small + big) == ""  # an unknown size may hold it
+    assert "only 1 free ones" in found.blocked(big, left=1) and not found.blocked(big, left=2)
+    assert found.cost(small) == 0.0 and found.cost([{**big[0], "price": None}]) is None
+    assert found.cost(big) == pytest.approx((found.prompt_tokens + 2 * found.answer_tokens) / 1e6)
+    sm.summarize(outline, outline.root.children, 0, FakeChat(), tmp_path / "c.json")
+    again = sm.check(outline, outline.root.children, 0, FakeChat(), tmp_path / "c.json")
+    assert again.first is None
+
+
+def test_edited_prompt_is_sent_and_cached_apart(book, tmp_path):
+    outline = sm.load_outline(book(example_tree()))
+    cache = tmp_path / "c.json"
+    sm.summarize(outline, outline.root.children, 0, FakeChat(), cache)
+    chat = FakeChat()
+    edited = "Short {percent}% in {lang} {x}"
+    sm.summarize(outline, outline.root.children, 0, chat, cache, prompt=edited)
+    assert chat.systems[0].startswith("Short 15% in es {x}") and len(chat.calls) == 2
+    again = FakeChat()
+    sm.summarize(outline, outline.root.children, 0, again, cache)
+    assert not again.calls  # the usual prompt's answers are still cached
+
+
 def test_write_summary_round_trips_headings(book, tmp_path):
     outline = sm.load_outline(book(example_tree()))
     blocks = sm.summarize(outline, outline.root.children, 2, FakeChat(), tmp_path / "c.json")

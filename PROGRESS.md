@@ -1,5 +1,20 @@
 # Progress
 
+## summarize: texts, a check before sending, editable prompt (2026-12-01, branch `feature/summarize-check`)
+- `summarize notes.md|notes.txt`: `summarize.text_outline` (# headings make the parts; language guessed
+  from common words, shortcut; `--lang` overrides). Cache beside the text; a text in `file_work/pasted/`
+  writes to file_outbox. ui.json: new "Summarise pasted text" card (control-panel's "paste" field saves
+  the text to `file_conversion/file_work/pasted/pasted-<time>.md`).
+- Every run first works out what it would send (`summarize.check`: requests not cached, tokens from
+  words × 1.6, answers as long as asked for) and prints it with each route step's size and price
+  (`chat.limits()` → `ai_client.limits`). It refuses (exit 1, nothing sent) when no step holds the largest
+  request or OpenRouter has fewer free requests left than needed (was a warning). Cost: if the first
+  paid step answers everything.
+- `--check`: the same, then the first request in full (instructions and message), sends nothing.
+- `--prompt TEXT` (default `summarize.SYSTEM`, shown in a text box on the page): `{percent}`/`{lang}`
+  filled in by replace; an edited prompt is part of the cache key, the usual one keeps old keys.
+- Needs ai-client `limits()` and dict `choices()` (paid in red) and control-panel's paste/textarea fields.
+
 ## summarize --ai: any AI ai-client offers (2026-12-01, branch `feature/ai-choice`)
 - `summarize --ai NAME` (exclusive with `--model`): choices from `ai_client.choices()` (tasks,
   providers, provider:model; ai-client PR #41), asked through `summarize.RouteChat` with

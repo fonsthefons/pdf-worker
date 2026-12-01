@@ -18,6 +18,9 @@ class CliChat(FakeChat):
     def requests_left(self):
         return self.left
 
+    def limits(self):
+        return [{"provider": "openrouter", "model": "m:free", "context": None, "price": (0.0, 0.0)}]
+
 
 @pytest.fixture
 def chat(monkeypatch):
@@ -91,24 +94,45 @@ def test_interactive_flow_retries_invalid_answers(book, tmp_path, capsys, chat, 
     assert (out_dir / "libro.summary-1-s2.md").exists()
 
 
-def test_interactive_declined_and_warning(book, tmp_path, capsys, chat, monkeypatch):  # noqa: F811
+def test_interactive_declined(book, tmp_path, chat, monkeypatch):  # noqa: F811
     path = book(example_tree())
-    monkeypatch.setattr(sm, "ModelChat", lambda model=None: CliChat(model, left=1))
     terminal(monkeypatch, ["", "all", "", "", "n"])
     assert main(["summarize", str(path), "--out-dir", str(tmp_path / "out")]) == 0
-    assert "WARNING" in capsys.readouterr().out
     assert not (tmp_path / "out").exists()
 
 
-def test_zero_requests_left_warns_and_given_options_are_not_asked(
+def test_too_few_requests_left_blocks_and_given_options_are_not_asked(
     book, tmp_path, capsys, monkeypatch  # noqa: F811
 ):
     path = book(example_tree())
-    monkeypatch.setattr(sm, "ModelChat", lambda model=None: CliChat(model, left=0))
-    terminal(monkeypatch, ["", "all", "n"])  # sections, level, go: no detail / bold question
+    monkeypatch.setattr(sm, "ModelChat", lambda model=None: CliChat(model, left=1))
+    terminal(monkeypatch, ["", "all"])  # sections, level: no detail / bold question, no go
     args = ["summarize", str(path), "--detail", "brief", "--keep-bold", "--out-dir", str(tmp_path)]
-    assert main(args) == 0
-    assert "WARNING" in capsys.readouterr().out
+    assert main(args) == 1
+    err = capsys.readouterr().err
+    assert "nothing sent:" in err and "only 1 free ones" in err
+
+
+def test_check_shows_the_first_prompt_and_sends_nothing(tmp_path, capsys, chat):
+    text = tmp_path / "notes.md"
+    text.write_text("# Title\n\n" + " ".join(["palabra"] * 200) + "\n")
+    edited = "Resume en {lang}, {percent}%."
+    assert main(["summarize", str(text), "--check", "--prompt", edited]) == 0
+    captured = capsys.readouterr()
+    assert "1 requests to send" in captured.err and "free" in captured.err
+    assert "--- instructions ---\nResume en es, 15%." in captured.out
+    assert "--- message ---\nBook: Title" in captured.out
+    assert not chat[0].calls
+
+
+def test_text_file_is_summarized_into_the_outbox(tmp_path, capsys, chat):
+    work = tmp_path / "file_work" / "pasted"
+    work.mkdir(parents=True)
+    text = work / "pasted-1.md"
+    text.write_text("# Title\n\n" + " ".join(["palabra"] * 200) + "\n")
+    assert main(["summarize", str(text), "--to", "md"]) == 0
+    assert (tmp_path / "file_outbox" / "pasted-1.summary-0.md").exists()
+    assert (work / "pasted-1.summaries.json").exists()
 
 
 def test_ai_option_uses_route_chat_without_openrouter_key(book, tmp_path, monkeypatch):  # noqa: F811
