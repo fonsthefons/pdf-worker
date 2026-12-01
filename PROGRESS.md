@@ -1,5 +1,230 @@
 # Progress
 
+## Books page (2026-12-01, branch `feature/books-page`)
+One "Books" card opens `pdf-worker books`: Inbox → Drafts → Done, jobs queued one at a time.
+New: `inbox.books/reopen`, `process --finish`, `settle` (AI settles a draft's open words, language
+guessed if unrecorded), `layout.json` doubtful-page count, Summarise view (outline tree, depth
+costs, live estimate). AI word check on by default for scans. Cards convert/review/mark/kindle/
+summarize replaced by Books. 613 fast tests pass.
+
+## Plan: books-page (2026-12-01)
+Goal: one "Books" card opens a local Books page with three lists (Inbox → Drafts → Done) that
+takes every book from new to finished, in batches, so only the books that need a person get checked.
+Out of scope: changing the AI word check itself (ai-client `check.settle`: user decided to leave it as
+is); new conversion rules; running jobs in parallel; editing summary prompts on the Books page;
+removing any CLI command (the CLI stays complete).
+Branch: feature/books-page (pdf-worker, from `main`)
+
+Decisions (user, 2026-12-01): a "Books" card in the control panel opens a dedicated
+`pdf-worker books` page (like the review and mark pages). Inbox: pick several, formats, "AI fixes
+doubtful words", "Prepare selected" (OCR + draft). Drafts: "N words to check · M pages with odd
+layout", buttons AI fix words / Check words / Teach layout / Finish. Done: outputs, Summarise, Send
+to Kindle, Reopen. A book with nothing to check finishes on its own (already so in `_process_book`).
+AI word fixing on by default for scans. "AI fix words" on a draft settles only the still-open rows
+(new `settle` command, no rebuild). Prepared books run one at a time, queued. Teach layout moves
+after the draft (the "Stop to mark first" checkbox goes; `process --mark` stays in the CLI).
+Cards removed: Convert a book, Fix OCR words, Teach it the layout, Send to Kindle.
+User (2026-12-01): "Summarise a book" is hard to use: on the card you type part numbers and a depth
+blind. The CLI shows them (`summarize --outline`, and the questions on a terminal: `_print_outline`,
+cli.py:1424-1505), but the panel closes stdin. So Summarise becomes a view on the Books page (S5):
+the outline as a tree to tick parts, a depth picker that shows the requests each depth costs, a
+live check, then Send. The "Summarise a book" card goes too; "Summarise pasted text" stays.
+Defaults chosen here: summarising works on Done books and on drafts (both have
+`<stem>.blocks.jsonl`). While the Books
+page runs it holds the control panel's one run slot (Find a free book waits until it is stopped).
+The page lists only `./file_conversion` (the panel's working folder is the repo root).
+
+Facts for every step: `inbox.process` keeps states in files: a book is new while in `file_inbox`
+with no `file_work/<name>/draft` mark; a draft when that mark exists (drafts in
+`file_outbox/drafts`); done when its original moved to `file_work/converted` (`_finish`; the work
+folder stays). A rerun with the draft mark and nothing newer (fixes/marks) returns "waiting"
+instead of rebuilding (inbox.py:185-188). `sentence_check` reaches the build at inbox.py:460 as
+`bool(settings.get("sentence_check")) and _is_scan(...)`. `review` serves on fixed `review.PORT`
+and prints a URL from `args.port`; `mark` takes `--port 0 --no-browser`. Fast tests:
+`/Users/fons/Documents/programs/pdf-worker/.venv/bin/pytest -m "not integration" -q
+/Users/fons/Documents/programs/pdf-worker` (~8 min).
+
+- [x] S1 Backend: book lists, finish, reopen, AI on by default
+  repo: /Users/fons/Documents/programs/pdf-worker
+  run: agent:implementer
+  model: sonnet    effort: high
+  after: -
+  context: src/pdf_worker/inbox.py 72-240, 266-273, 440-490; src/pdf_worker/cli.py 921-1065; tests/test_inbox.py (its fixtures)
+  do: (1) `inbox.books(root) -> dict` with "new", "drafts", "done" lists; each item: name, kind
+  (scan/text/ebook/unknown from prepared.json; unknown before prepare), formats (settings), and for
+  drafts: words (len of `_holding(...)[0]`), optional (its 2nd value), report path, review_pdf; for
+  done: the outputs that exist in file_outbox (`_outputs`) and the original's path in converted.
+  (2) `process(..., finish=False)`: finish=True skips the "waiting" return so a draft is rebuilt as
+  final (needs the draft mark; without it, a normal run). CLI `process FILE --finish`.
+  (3) AI default on: `settings.get("sentence_check", True)` at inbox.py:460 (still scans only;
+  `--no-sentence-check` turns it off). Update --sentence-check's help.
+  (4) `inbox.reopen(root, name)`: move `file_work/converted/<name>` (and its marks files) back into
+  file_inbox; refuse if a file of that name is already in the inbox (never overwrite). The outbox
+  files stay until the rebuild replaces them.
+  Tests in tests/test_inbox.py for books(), finish, the default, reopen (incl. the refusal).
+  done: `.venv/bin/pytest -q tests/test_inbox.py tests/test_cli.py` passes
+  return: <= 10 lines: files changed, done result, anything surprising
+
+- [x] S2 `pdf-worker settle PDF`: AI settles the open words of a draft
+  repo: /Users/fons/Documents/programs/pdf-worker
+  run: agent:implementer
+  model: sonnet    effort: high
+  after: S1
+  context: src/pdf_worker/fixes.py 60-100, 149-175, 266-300, 367-400; src/pdf_worker/review.py 44-60, 259-280; /Users/fons/Documents/programs/ai-client/ai_client/check.py 543-629
+  do: New CLI command `settle PDF [--fixes]`: read the review file (default_fixes_path), take
+  `review.open_rows` of kind "spelling" (sentence_check's kind), build one text from their contexts
+  (one per line) with one `check.Flag` per row located in its context, call
+  `check.settle(text, flags, language)` (language from the book's settings/prepared.json; skip
+  with a message if not in `check.config.LANGUAGES`), and write the verdicts into the rows the same
+  way the build does (fixes.py `_settled`/`_auto`: change → replace + value, keep → ignore, note
+  "auto: sentence"); open stays open. Write with `write_fixes` after a backup like `review.merge`
+  makes. Print "settled X of Y; Z left". No key / no free requests: says so, changes nothing.
+  Tests with `check.settle` patched (change, keep, open, nothing to do).
+  done: `.venv/bin/pytest -q tests/test_fixes.py tests/test_cli.py -k "settle or fixes"` passes
+  return: <= 10 lines: files changed, done result, anything surprising
+
+- [x] S3 Odd-layout page count for drafts
+  repo: /Users/fons/Documents/programs/pdf-worker
+  run: agent:implementer
+  model: sonnet    effort: high
+  after: S2
+  context: src/pdf_worker/marking.py 60-106, 218-245; the `next_doubtful` method in src/pdf_worker/style_sheet.py (grep it); src/pdf_worker/inbox.py 189-224
+  do: First time `style_sheet.measure` + `classify` (what `marking.Book.classified()` does) on
+  one big text PDF and one OCR'd scan from test_pdfs (scratch/ script, print seconds/100 pages).
+  If under ~15 s per 300 pages: after a draft build, count the doubtful pages and save
+  `{"doubtful_pages": n}` as `layout.json` in the work folder; `inbox.books` shows it as
+  `layout` on drafts (absent: null). Slower: don't compute; write the timing and the reason
+  under "Blocked" and leave `layout` null (the page then shows only words). Test the count with
+  a small fixture.
+  done: `.venv/bin/pytest -q tests/test_inbox.py tests/test_marks.py` passes; timing in the return
+  return: <= 10 lines: files changed, timing, done result, anything surprising
+
+- [x] S4 `pdf-worker books`: the Books page
+  repo: /Users/fons/Documents/programs/pdf-worker
+  run: agent:implementer
+  model: opus    effort: high
+  after: S3
+  context: src/pdf_worker/review.py 280-315 (server pattern); src/pdf_worker/cli.py 815-918; /Users/fons/Documents/programs/control-panel/src/control_panel/server.py 25-60 (how it runs and stops a child); the `kindle` and `summarize` parsers in cli.py (grep `add_parser("kindle"` / `"summarize"`)
+  do: New module `books_page.py` + `books.html` (stdlib http.server on 127.0.0.1, `--port 0`,
+  `--no-browser`; no CDN; same plain style as the mark page) and CLI `books [FOLDER]` (default
+  file_conversion). GET /books.json (`inbox.books`), GET /jobs.json (queue + current job's last
+  ~40 output lines + per-book state). POST actions, each queued and run one at a time as a child
+  `sys.executable -m pdf_worker ...` with stdin closed: prepare {names, formats, ai} → one
+  `process <inbox file> --to .. [--no-sentence-check]` per book; finish {name} → `process FILE
+  --finish`; settle {name} → `settle <review_pdf>`; kindle {name} → `kindle` on the original
+  (output into file_outbox; check its options); summarize: leave a "Summarise" button per Done
+  and draft book that S5 wires to its view; reopen {name} → `inbox.reopen` (in-process). Check words / Teach layout are
+  not queued: start `review <pdf> --port 0` / `mark <pdf> --port 0` as a side child (only one at a
+  time; opening another or Finish of that book stops it) and return its URL for the page to open.
+  Change `_run_review` to print/open the URL from `server.server_address[1]` so port 0 works.
+  Stopping the books server stops its children (start_new_session + killpg, as control-panel
+  does). The page polls jobs.json every 2 s and refreshes the lists after each job; Done lists
+  each output with a "Show in Finder" (`open -R`). Names are validated against `inbox.books`
+  (never a path from the request). Tests: tests/test_books_page.py with the child runner faked
+  (queue order, one at a time, bad name refused, reopen) and the HTML served.
+  done: `.venv/bin/pytest -q tests/test_books_page.py tests/test_cli.py` passes; then start
+  `.venv/bin/pdf-worker books --no-browser --port 8765` in the background and fetch
+  http://127.0.0.1:8765/books.json: JSON with "new", "drafts", "done"; stop it.
+  return: <= 10 lines: files changed, done result, anything surprising
+
+- [x] S5 Summarise view on the Books page
+  repo: /Users/fons/Documents/programs/pdf-worker
+  run: agent:implementer
+  model: opus    effort: high
+  after: S4
+  context: src/pdf_worker/cli.py 1290-1420 (summarize parser: --section, --level, --detail, --keep-bold, --ai, --prompt, --to, --check), 1424-1560 (`_print_outline`, `_run_summarize`: outline, estimate, check, cost, blocked); src/pdf_worker/summarize.py: `find_blocks`, `load_outline`, `select`, `estimate`, `check`, `RouteChat`, `SYSTEM`, `DETAIL` (grep the defs); src/pdf_worker/books_page.py + books.html (from S4)
+  do: The "Summarise" button opens a view for that book. GET /outline.json?name= → nodes
+  (number, title, depth, words, bold count) from `find_blocks` + `load_outline` in-process (no
+  model calls). On the page: the outline as an indented tree with a checkbox per part (none
+  ticked = whole book; ticking a part covers its sub-parts), a depth picker 0..max + "all" where each
+  option shows its requests ("Depth 2: 14 summaries"), Length (brief/normal/full), Keep bold
+  phrases, AI dropdown (`ai_client.choices()`, paid in red, Auto first), Formats, and the
+  instructions textarea prefilled with `summ.SYSTEM` (collapsed by default). POST /estimate with
+  those values → what `summ.check` + `limits()` + `blocked()` give the CLI (requests, tokens,
+  price, blocked reason), recomputed on every change (debounced). Send is disabled while
+  blocked; Send queues `summarize <work folder> --section N ... --level L --detail D [--ai X]
+  [--keep-bold] [--prompt P] --to F` as a job (section numbers from the ticked boxes; a ticked
+  part whose parent is ticked is left out). After it finishes, the outputs show under the book in
+  Done. Section numbers and level come from the outline (refuse others); the prompt goes as one
+  argv item, never through a shell. Tests in tests/test_books_page.py: outline.json shape,
+  estimate for a selection, argv built from a selection (parent/child), bad section refused.
+  done: `.venv/bin/pytest -q tests/test_books_page.py tests/test_summarize.py tests/test_summarize_cli.py` passes
+  return: <= 10 lines: files changed, done result, anything surprising
+
+- [x] S6 Cards and docs
+  repo: /Users/fons/Documents/programs/pdf-worker
+  run: inline
+  model: sonnet    effort: low
+  after: S5
+  context: ui.json; help.sh; README.md (the sections naming process/review/mark cards: grep "Fix OCR words\|Teach it the layout\|ui.sh")
+  do: ui.json: replace the convert, review, mark, kindle and summarize cards with one first card
+  {"id": "books", "title": "Books", "blurb": "Bring in, check, finish and summarise your books in
+  one page.", "command": "books", "steps": [...3 short lines], "show": []}; keep summarize-text and
+  find-book (its step: "lands in the Books inbox"). help.sh and README: the Books page flow
+  (prepare → check only what's flagged → finish → summarise), settle, process --finish.
+  done: `.venv/bin/python -m control_panel pdf_worker.cli:build_parser --cmd .venv/bin/pdf-worker --tasks ui.json --check` exits 0
+  return: <= 10 lines
+
+- [x] S7 Fast test suite
+  repo: /Users/fons/Documents/programs/pdf-worker
+  run: agent:runner
+  model: haiku    effort: low
+  after: S6
+  context: -
+  do: Run `/Users/fons/Documents/programs/pdf-worker/.venv/bin/pytest -m "not integration" -q /Users/fons/Documents/programs/pdf-worker` (run_in_background, ~8 min). Report pass/fail counts and each failure's test id and last error line.
+  done: 0 failed
+  return: <= 10 lines
+
+- [x] S8 Review
+  repo: /Users/fons/Documents/programs/pdf-worker
+  run: agent:reviewer
+  model: opus    effort: high
+  after: S7
+  context: `git diff main...feature/books-page`
+  do: Look for: files moved or overwritten by reopen/finish/clean (data loss), children left
+  running or two jobs at once, request values reaching paths or argv unchecked, a finish that
+  drops decisions, `settle` writing rows the build later ignores or double-applies.
+  done: findings list; fix real ones (implementer sonnet/high), rerun S7's command
+  return: <= 10 lines: ranked findings, what was fixed
+
+- [x] S9 Ship
+  repo: /Users/fons/Documents/programs/pdf-worker
+  run: inline
+  model: sonnet    effort: low
+  after: S8
+  context: -
+  do: Add a short "Books page" entry above this plan (what changed, decisions, test count). Stage
+  files by name, commit, push, `gh pr create`, merge with `gh pr merge --merge --delete-branch`
+  once checks pass, `git checkout main` + `git pull`. Tell the user to try `./ui.sh` → Books.
+  done: `gh pr view --json state` says MERGED
+  return: PR number
+
+Escalation: a failed step is retried once one level higher (low → medium → high, then sonnet → opus) with the
+failure in its brief; failing again, or no longer fitting the code, it goes under "Blocked" with the reason;
+continue with steps that don't depend on it.
+
+### Run log
+- S1 2026-12-01: pass (test_inbox + test_cli 31 passed); books(), reopen(), process --finish, AI default on.
+- S2 2026-12-01: pass (33 passed). Decision: with no recorded language, settle guesses it with
+  `convert.guess_language` on ~20k chars of the work-folder PDF (prints the guess; unsure → "en").
+- S3 2026-12-01: pass (38 passed). Timing 5.5-6.3 s/300 pages (page reading ~95%), so computed:
+  `layout.json` {"doubtful_pages": n}. Unmarked test books gave 0. Conductor made the count
+  fail-soft (error → layout null, draft still built).
+- S4 2026-12-01: pass (23 passed; live /books.json on 8765 gave new/drafts/done). Extras: review
+  --no-browser, a book with a queued job is refused, Kindle writes `<stem>.kindle.epub`, Show in
+  Finder only for listed outputs. Limit: Kindle on a folder/EPUB original fails in the child.
+- S5 2026-12-01: pass (65 passed). Depth picker shows `estimate`'s worst-case requests (~2x
+  check's). Server doesn't refuse a blocked summarise (Send button + the command itself do).
+- S6 2026-12-01: pass (control_panel --check: tasks OK). ui.json: Books card replaces convert,
+  review, mark, kindle, summarize; help.sh + README describe the Books flow, settle, --finish.
+- S7 2026-12-01: pass, 608 passed, 0 failed (run by the conductor via run_logged, not a runner agent).
+- S8 2026-12-01: reviewer (opus/high) found 4 real + 4 low. Fixed (implementer sonnet/high):
+  side page vs queued job on the same book (lost decisions), settle refreshes the draft mark (no
+  silent "reviewed"), settle matches whole words, Kindle uses outbox .epub or the work PDF, reopen
+  waits for jobs, POST Origin/Host check, bad formats → 400. Kept: AI default on for old drafts
+  (user decision). Fast suite 613 passed; ruff clean.
+- S9 2026-12-01: shipped (see PR).
+
 ## summarize: texts, a check before sending, editable prompt (2026-12-01, branch `feature/summarize-check`)
 - `summarize notes.md|notes.txt`: `summarize.text_outline` (# headings make the parts; language guessed
   from common words, shortcut; `--lang` overrides). Cache beside the text; a text in `file_work/pasted/`

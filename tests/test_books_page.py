@@ -1,0 +1,286 @@
+import json
+import threading
+import time
+import urllib.error
+import urllib.request
+
+import pytest
+from test_summarize import example_tree
+
+from pdf_worker import books_page, inbox
+from pdf_worker import summarize as summ
+from pdf_worker.blocks_file import write_blocks
+from pdf_worker.errors import PdfWorkerError
+from pdf_worker.output import Metadata
+
+
+class FakeChild:
+    def __init__(self, args, url=""):
+        self.args, self.url, self.lines = args, url, ["working"]
+        self.ready, self.release, self.stopped = threading.Event(), threading.Event(), False
+        self.ready.set()
+
+    def wait(self):
+        self.release.wait(5)
+        return 0
+
+    def stop(self):
+        self.stopped = True
+        self.release.set()
+
+
+@pytest.fixture
+def folder(tmp_path):
+    (tmp_path / inbox.INBOX).mkdir()
+    for name in ("a.pdf", "b.pdf", "d.pdf"):
+        (tmp_path / inbox.INBOX / name).write_bytes(b"%PDF")
+    (tmp_path / inbox.WORK / "d.pdf").mkdir(parents=True)
+    (tmp_path / inbox.WORK / "d.pdf" / inbox.DRAFT_MARK).touch()
+    (tmp_path / inbox.WORK / inbox.CONVERTED).mkdir()
+    (tmp_path / inbox.WORK / inbox.CONVERTED / "c.pdf").write_bytes(b"%PDF")
+    return tmp_path
+
+
+@pytest.fixture
+def books(folder):
+    started = []
+
+    def start(args):
+        child = FakeChild(args, "http://127.0.0.1:9999/" if args[0] in books_page.SIDE else "")
+        started.append(child)
+        return child
+
+    books = books_page.Books(folder, start)
+    books.started = started
+    yield books
+    books.close()
+
+
+def until(condition):
+    deadline = time.time() + 5
+    while not condition():
+        assert time.time() < deadline, "timed out"
+        time.sleep(0.01)
+
+
+def test_jobs_run_in_order_one_at_a_time(books, folder):
+    books.act("prepare", {"names": ["b.pdf", "a.pdf"], "formats": ["epub"], "ai": False})
+    books.act("finish", {"name": "d.pdf"})
+    until(lambda: len(books.started) == 1)
+    time.sleep(0.05)
+    assert len(books.started) == 1  # the next waits for the first to end
+    first = books.started[0]
+    assert first.args == [
+        "process", str(folder.resolve() / inbox.INBOX / "b.pdf"), "--to", "epub",
+        "--no-sentence-check",
+    ]  # fmt: skip
+    assert [j["name"] for j in books.jobs_json()["queue"]] == ["b.pdf", "a.pdf", "d.pdf"]
+    for count in (2, 3):
+        books.started[-1].release.set()
+        until(lambda count=count: len(books.started) == count)
+    assert books.started[1].args[1].endswith("a.pdf")
+    assert books.started[2].args[2:] == ["--finish"]
+    books.started[-1].release.set()
+    until(lambda: books.jobs_json()["ended"] == 3)
+    assert books.jobs_json()["states"]["a.pdf"]["state"] == "done"
+
+
+def test_bad_names_and_requests_are_refused(books):
+    for action, data in [
+        ("prepare", {"names": ["../../etc/passwd"], "formats": ["epub"]}),
+        ("prepare", {"names": ["d.pdf"], "formats": ["epub"]}),  # a draft, not new
+        ("prepare", {"names": ["a.pdf"], "formats": ["exe"]}),
+        ("finish", {"name": "a.pdf"}),  # not a draft
+        ("kindle", {"name": "/etc/hosts"}),
+        ("reveal", {"path": "/etc/hosts"}),
+        ("rm", {"name": "a.pdf"}),
+    ]:
+        with pytest.raises(PdfWorkerError):
+            books.act(action, data)
+    books.act("settle", {"name": "d.pdf"})
+    with pytest.raises(PdfWorkerError, match="already queued"):
+        books.act("finish", {"name": "d.pdf"})
+    assert len(books.jobs) == 1
+
+
+def test_reopen_moves_the_book_back(books, folder):
+    books.act("reopen", {"name": "c.pdf"})
+    assert (folder / inbox.INBOX / "c.pdf").exists()
+    assert not (folder / inbox.WORK / inbox.CONVERTED / "c.pdf").exists()
+    assert "c.pdf" in [b["name"] for b in books.books()["new"]]
+
+
+def test_one_side_page_at_a_time_and_finish_stops_it(books):
+    assert books.act("review", {"name": "d.pdf"}) == {"url": "http://127.0.0.1:9999/"}
+    review = books.started[0]
+    assert review.args[0] == "review" and review.args[2:] == ["--port", "0", "--no-browser"]
+    books.act("mark", {"name": "d.pdf"})
+    assert review.stopped and not books.started[1].stopped
+    books.act("finish", {"name": "d.pdf"})
+    assert books.started[1].stopped and books.jobs_json()["side"] is None
+
+
+def test_side_pages_and_reopen_wait_for_the_books_jobs(books, folder):
+    books.act("review", {"name": "d.pdf"})
+    books.act("settle", {"name": "d.pdf"})  # stops the open page: its decisions would be lost
+    assert books.started[0].stopped and books.jobs_json()["side"] is None
+    for action in ("review", "mark"):
+        with pytest.raises(PdfWorkerError, match="queued or running"):
+            books.act(action, {"name": "d.pdf"})
+    books.act("kindle", {"name": "c.pdf"})
+    with pytest.raises(PdfWorkerError, match="queued or running"):
+        books.act("reopen", {"name": "c.pdf"})
+    assert (folder / inbox.WORK / inbox.CONVERTED / "c.pdf").exists()
+
+
+def test_kindle_never_reads_the_original(books, folder, monkeypatch):
+    shown = []
+    monkeypatch.setattr(books_page.subprocess, "run", lambda args, **kw: shown.append(args))
+    books.act("kindle", {"name": "c.pdf"})
+    root = folder.resolve()
+    assert books.jobs[0]["args"] == [
+        "kindle", str(root / inbox.WORK / "c.pdf" / "c.pdf"),
+        "-o", str(root / inbox.OUTBOX / "c.kindle.epub"),
+    ]  # fmt: skip
+    books.jobs[0]["state"] = "done"
+    (root / inbox.OUTBOX).mkdir()
+    ready = root / inbox.OUTBOX / "c.epub"
+    ready.touch()
+    assert books.act("kindle", {"name": "c.pdf"}) == {"shown": str(ready)}
+    assert shown == [["open", "-R", str(ready)]] and len(books.jobs) == 1
+
+
+def test_posts_from_other_origins_and_bad_formats_are_refused(books):
+    server = books_page.serve(books, 0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    port = server.server_address[1]
+    try:
+
+        def post(body, **headers):
+            request = urllib.request.Request(
+                f"http://127.0.0.1:{port}/prepare", data=body, headers=headers
+            )
+            with pytest.raises(urllib.error.HTTPError) as refused:
+                urllib.request.urlopen(request)
+            return refused.value.code
+
+        ok = b'{"names": ["a.pdf"], "formats": [%s]}'
+        assert post(ok % b'"epub"', Origin="http://evil.example") == 403
+        assert post(ok % b'"epub"', Host="evil.example") == 403
+        assert post(ok % b'["epub"]', Origin=f"http://localhost:{port}") == 400
+        assert post(ok % b"{}") == 400
+        assert not books.jobs
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_server_serves_the_page_and_the_lists(books):
+    server = books_page.serve(books, 0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        with urllib.request.urlopen(base + "/") as response:
+            assert b"Prepare selected" in response.read()
+        with urllib.request.urlopen(base + "/books.json") as response:
+            listed = json.load(response)
+        assert [b["name"] for b in listed["new"]] == ["a.pdf", "b.pdf"]
+        assert [b["name"] for b in listed["drafts"]] == ["d.pdf"]
+        assert [b["name"] for b in listed["done"]] == ["c.pdf"]
+        post = urllib.request.Request(base + "/finish", data=b'{"name": "x.pdf"}')
+        with pytest.raises(urllib.error.HTTPError) as refused:
+            urllib.request.urlopen(post)
+        assert refused.value.code == 400
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+# Summarise: d.pdf's work folder holds example_tree's blocks, numbered
+# 1 "1 Uno" > 2-4; 5 "2 Dos" > 6 "2.1 D" > 7, 8.
+@pytest.fixture
+def drafted(folder):
+    blocks = folder / inbox.WORK / "d.pdf" / f"d{inbox.BLOCKS}"
+    write_blocks(example_tree(), Metadata("El libro", language="es"), blocks)
+    return folder
+
+
+class EstimateChat:
+    left = 100
+
+    def __init__(self, model=None):
+        pass
+
+    def context_words(self):
+        return summ.CEILING_WORDS
+
+    def limits(self):
+        return [{"provider": "openrouter", "model": "m:free", "context": None, "price": (0, 0)}]
+
+    def requests_left(self):
+        return self.left
+
+
+def test_outline_json_lists_the_parts(books, drafted):
+    server = books_page.serve(books, 0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        with urllib.request.urlopen(base + "/outline.json?name=d.pdf") as response:
+            outline = json.load(response)
+        with pytest.raises(urllib.error.HTTPError) as refused:
+            urllib.request.urlopen(base + "/outline.json?name=a.pdf")  # not prepared
+        assert refused.value.code == 400
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert outline["nodes"][:2] == [
+        {"number": 1, "title": "1 Uno", "depth": 1, "words": 300, "bold": 0},
+        {"number": 2, "title": "1.1 A", "depth": 2, "words": 100, "bold": 0},
+    ]
+    assert [n["depth"] for n in outline["nodes"]] == [1, 2, 2, 2, 1, 2, 3, 3]
+    assert outline["prompt"] == summ.SYSTEM and "brief" in outline["details"]
+
+
+def test_estimate_for_a_selection(books, drafted, monkeypatch):
+    monkeypatch.setattr(summ, "ModelChat", EstimateChat)
+    got = books.act("estimate", {"name": "d.pdf", "sections": [6], "level": 1})
+    assert got["levels"] == {"0": 2, "1": 2, "2": 2, "3": 4, "all": 4}  # with retries
+    assert got["requests"] == 1 and got["cost"] == 0 and got["blocked"] == ""
+    assert got["prompt_tokens"] > 0
+    monkeypatch.setattr(EstimateChat, "left", 0)
+    assert "left today" in books.act("estimate", {"name": "d.pdf"})["blocked"]
+
+
+def test_summarise_queues_argv_from_the_ticked_parts(books, drafted):
+    books.act(
+        "summarise",
+        {"name": "d.pdf", "sections": [7, 2, 1, 5, 6], "level": "all", "detail": "brief",
+         "keep_bold": True, "prompt": "Short; $(rm -rf ~)", "formats": ["md"]},
+    )  # fmt: skip
+    until(lambda: books.started)
+    assert books.started[0].args == [
+        "summarize", str(drafted.resolve() / inbox.WORK / "d.pdf"),
+        "--section", "1", "--section", "5", "--level", "all", "--detail", "brief",
+        "--keep-bold", "--prompt", "Short; $(rm -rf ~)", "--to", "md",
+    ]  # fmt: skip
+
+
+def test_summarise_refuses_bad_choices(books, drafted):
+    good = {"name": "d.pdf", "formats": ["md"]}
+    for bad in [
+        {"sections": [0]}, {"sections": [9]}, {"sections": ["1"]}, {"sections": [True]},
+        {"level": 4}, {"level": "2"}, {"detail": "huge"}, {"ai": "nobody"},
+        {"formats": ["exe"]}, {"name": "a.pdf"},
+    ]:  # fmt: skip
+        with pytest.raises(PdfWorkerError):
+            books.act("summarise", good | bad)
+    assert not books.jobs
+
+
+def test_done_lists_summaries(books, folder):
+    outbox = folder / inbox.OUTBOX
+    outbox.mkdir()
+    for name in ("c.summary-1.md", f"c.summary-1{inbox.BLOCKS}", "cc.summary-0.md"):
+        (outbox / name).touch()
+    assert books.books()["done"][0]["outputs"] == [str(outbox.resolve() / "c.summary-1.md")]

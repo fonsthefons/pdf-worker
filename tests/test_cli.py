@@ -1,4 +1,11 @@
+import os
+
+import pytest
+from ai_client import check
+
+from pdf_worker import convert as conversion
 from pdf_worker.cli import main
+from pdf_worker.fixes import Fix, read_fixes, write_fixes
 
 
 def test_extract_text_writes_next_to_input_by_default(make_pdf, capsys):
@@ -183,3 +190,120 @@ def test_process_book_options_need_a_file(tmp_path, capsys):
     err = capsys.readouterr().err
     assert "need a single FILE" in err
     assert "unknown format(s) for --to: mobi" in err
+
+
+def _settle_book(tmp_path):
+    (tmp_path / "settings.json").write_text('{"language": "es"}')
+    pdf = tmp_path / "book.pdf"
+    fixes = tmp_path / "book.fixes.tsv"
+    write_fixes(
+        fixes,
+        [
+            Fix("1", "3", "spelling", "cassa", "×2 la cassa blanca", type="near"),
+            Fix("2", "4", "spelling", "Xyz", "ve a Xyz hoy"),
+            Fix("3", "5", "spelling", "foo", "un foo raro"),
+            Fix("4", "6", "spelling", "bar", "ya decidido", action="ignore"),
+        ],
+    )
+    return pdf, fixes
+
+
+def test_settle_writes_verdicts_into_open_rows(monkeypatch, tmp_path, capsys):
+    pdf, fixes = _settle_book(tmp_path)
+    seen = {}
+
+    def fake(text, flags, language):
+        seen["language"], seen["text"] = language, text
+        assert all(text[f.start : f.end] == f.find for f in flags)
+        verdicts = {"cassa": ("change", "casa"), "Xyz": ("keep", ""), "foo": ("open", "")}
+        return [(f, *verdicts[f.find]) for f in flags]
+
+    monkeypatch.setattr(check, "settle", fake)
+    assert main(["settle", str(pdf)]) == 0
+
+    assert seen["language"] == "es"
+    assert "×2" not in seen["text"]
+    rows = {r.id: r for r in read_fixes(fixes)}
+    first = rows["1"]
+    assert (first.action, first.value, first.type) == ("replace", "casa", "auto: sentence")
+    assert (rows["2"].action, rows["2"].value) == ("ignore", "")
+    assert rows["3"].action == "" and rows["4"].action == "ignore"
+    assert "settled 2 of 3; 1 left" in capsys.readouterr().out
+    assert list((tmp_path / "book.review").glob("book.fixes.*.tsv"))  # a backup
+
+
+def test_settle_touches_the_draft_mark_unless_a_review_is_waiting(monkeypatch, tmp_path):
+    pdf, fixes = _settle_book(tmp_path)
+    mark = tmp_path / "draft"
+    mark.touch()
+    monkeypatch.setattr(check, "settle", lambda t, flags, lang: [(f, "keep", "") for f in flags])
+    for fixes_age, touched in ((-100, True), (+100, False)):  # fixes older / newer than the mark
+        os.utime(mark, (1000, 1000))
+        os.utime(fixes, (1000 + fixes_age, 1000 + fixes_age))
+        write_fixes(fixes, [Fix("1", "3", "spelling", "Xyz", "ve a Xyz hoy")])
+        os.utime(fixes, (1000 + fixes_age, 1000 + fixes_age))
+        assert main(["settle", str(pdf)]) == 0
+        assert (mark.stat().st_mtime > 1000) is touched
+    mark.unlink()
+    write_fixes(fixes, [Fix("1", "3", "spelling", "Xyz", "ve a Xyz hoy")])
+    assert main(["settle", str(pdf)]) == 0
+    assert not mark.exists()  # never created
+
+
+def test_settle_asks_only_about_whole_words(monkeypatch, tmp_path):
+    pdf, fixes = _settle_book(tmp_path)
+    write_fixes(fixes, [Fix("1", "3", "spelling", "cas", "la casa y la cas rota")])
+    asked = []
+    monkeypatch.setattr(
+        check,
+        "settle",
+        lambda t, flags, lang: asked.append((t, flags)) or [(f, "keep", "") for f in flags],
+    )
+    assert main(["settle", str(pdf)]) == 0
+    text, flags = asked[0]
+    assert flags[0].start == text.index("cas rota")  # not the "cas" inside "casa"
+    write_fixes(fixes, [Fix("1", "3", "spelling", "cas", "solo casa aqui")])
+    asked.clear()
+    assert main(["settle", str(pdf)]) == 0
+    assert not asked and read_fixes(fixes)[0].action == ""  # only inside "casa": left open
+
+
+def test_settle_with_nothing_settled_changes_nothing(monkeypatch, tmp_path, capsys):
+    pdf, fixes = _settle_book(tmp_path)
+    before = fixes.read_bytes()
+    monkeypatch.setattr(check, "settle", lambda text, flags, lang: [(f, "open", "") for f in flags])
+    assert main(["settle", str(pdf)]) == 0
+    assert fixes.read_bytes() == before
+    assert not (tmp_path / "book.review").exists()
+    out = capsys.readouterr().out
+    assert "settled 0 of 3; 3 left" in out and "Nothing settled" in out
+
+
+def test_settle_guesses_the_language_when_none_is_recorded(monkeypatch, make_pdf, tmp_path, capsys):
+    pdf, fixes = _settle_book(tmp_path)
+    (tmp_path / "settings.json").unlink()
+    make_pdf(["la casa es blanca"], "book.pdf")
+    guesses = []
+    monkeypatch.setattr(conversion, "guess_language", lambda text: guesses.append(text) or "es")
+    languages = []
+
+    def fake(text, flags, lang):
+        languages.append(lang)
+        return [(f, "open", "") for f in flags]
+
+    monkeypatch.setattr(check, "settle", fake)
+    assert main(["settle", str(pdf)]) == 0
+    assert "casa" in guesses[0] and languages == ["es"]
+    assert "guessed 'es'" in capsys.readouterr().out
+
+
+def test_settle_with_nothing_to_do_or_unknown_language_does_not_ask(monkeypatch, tmp_path, capsys):
+    pdf, fixes = _settle_book(tmp_path)
+    monkeypatch.setattr(check, "settle", lambda *a: pytest.fail("asked"))
+    (tmp_path / "settings.json").write_text('{"language": "xx"}')
+    assert main(["settle", str(pdf)]) == 0
+    assert "No sentence check" in capsys.readouterr().out
+    (tmp_path / "settings.json").write_text('{"language": "es"}')
+    write_fixes(fixes, [Fix("1", "3", "spelling", "x", "x", action="ignore")])
+    assert main(["settle", str(pdf)]) == 0
+    assert "settled 0 of 0; 0 left" in capsys.readouterr().out
