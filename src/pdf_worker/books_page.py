@@ -260,7 +260,13 @@ class Books:
         listed = inbox.books(self.root)
         if name not in [b["name"] for b in listed["drafts"] + listed["done"]]:
             raise PdfWorkerError(f"no draft or finished book named {name!r}")
-        blocks = summ.find_blocks(self.root / inbox.WORK / name)
+        folder = self.root / inbox.WORK / name
+        if not list(folder.glob(f"*{inbox.BLOCKS}")):  # books made before 2026-11-23 kept none
+            raise PdfWorkerError(
+                f"{name} was made before summaries were possible: press Reopen, then Prepare "
+                "and Finish it again (your word decisions are kept)."
+            )
+        blocks = summ.find_blocks(folder)
         return blocks, summ.load_outline(blocks)
 
     def _summary(self, data: dict) -> tuple:

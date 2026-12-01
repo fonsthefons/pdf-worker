@@ -10,6 +10,10 @@ Fix (2026-12-01, `fix/books-page-blank`): the page was blank: one extra `)` in t
 books.html was a syntax error that stopped the whole script. New test `test_page_script_parses`
 (`node --check`, skipped without node). Checked against the real file_conversion folder with a
 fake-DOM run (scratch/run_page.mjs): Inbox, Drafts and Done show.
+Browser check: Playwright (Node, `programs/.tmp/pw`) can drive Dia headless
+(`executablePath: /Applications/Dia.app/Contents/MacOS/Dia`): scratch/shot_page.mjs screenshots
+the page. It showed Summarise failing on books finished before 2026-11-23 (no blocks file); the
+page now says to Reopen, Prepare and Finish them (`fix/books-old-blocks`).
 
 ## Plan: books-page (2026-12-01)
 Goal: one "Books" card opens a local Books page with three lists (Inbox → Drafts → Done) that
