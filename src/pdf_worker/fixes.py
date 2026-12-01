@@ -11,6 +11,9 @@ empty action, keeps every row the user wrote, and sets ``status``: ``applied``,
 Actions (``value`` in brackets):
 - ``replace`` [new text]: ``find`` becomes the value, on that page (``*``: everywhere);
 - ``ignore``: never flagged again;
+A spelling row flagged for several occurrences (context ``×2 ...``) is one decision for
+all of them: once decided it acts as ``*`` (every occurrence replaced, or kept and never
+flagged again), whoever decided it (the user, or ``settle``'s model).
 - ``attach`` [word]: note ``find`` gets a reference after the first ``word`` on the page;
 - ``drop``: the reference to note ``find`` is removed;
 - ``accept``: estimated margin reference ``find`` ("~21b") becomes a found one;
@@ -203,14 +206,24 @@ class Review:
         self.hits = [0] * len(fixes)  # occurrences of each fix's target on its page
         self.done = [False] * len(fixes)
         self.known: set[str] = set()  # lowercase words never flagged: the user's own
+        # Each row's reach: its page, or "*" for the whole book. A decided spelling row that
+        # stood for several occurrences ("×2 ...") was decided for all of them.
+        self.scope = [
+            "*" if f.kind == "spelling" and f.action and _COUNT_RE.match(f.context) else f.page
+            for f in fixes
+        ]
         sentence = [f for f in fixes if f.type == _SENTENCE]
         # Never flagged again; a word the sentence check kept is so on its page only.
-        self.kept = {f.find for f in fixes if f.action == "ignore" and f.type != _SENTENCE}
+        self.kept = {
+            f.find
+            for f, s in zip(fixes, self.scope, strict=True)
+            if f.action == "ignore" and (f.type != _SENTENCE or s == "*")
+        }
         # (find, page) of the other rows decided: the sentence check isn't asked about them.
         self.decided = {
-            (f.find, f.page)
-            for f in fixes
-            if f.action in ("replace", "ignore") and f.type != _SENTENCE
+            (f.find, s)
+            for f, s in zip(fixes, self.scope, strict=True)
+            if f.action in ("replace", "ignore") and (f.type != _SENTENCE or s == "*")
         }
         # (find, page) -> (verdict, value): the sentence check's, as its rows now say (an
         # edited value included), and this build's; asked once.
@@ -223,7 +236,7 @@ class Review:
         self.by_page: dict[str, list[int]] = {}  # rows with an action, by page
         for i, fix in enumerate(fixes):
             if fix.action:
-                self.by_page.setdefault(fix.page, []).append(i)
+                self.by_page.setdefault(self.scope[i], []).append(i)
             if fix.action == "replace":  # the user's own words are right
                 self.known.update(w.lower() for w in _WORD_RE.findall(fix.value))
         self.auto: list[Fix] = []  # check flags applied without review
@@ -440,7 +453,7 @@ class Review:
         return text
 
     def _apply(self, i: int, fix: Fix, text: str) -> str:
-        everywhere = fix.page == "*"
+        everywhere = self.scope[i] == "*"
         action = fix.action
         if action in ("replace", "ignore"):
             pattern = _word_pattern(fix.find)
@@ -525,10 +538,11 @@ class Review:
             elif not self.done[i]:
                 fix.status = "applied" if (fix.type, fix.find, fix.page) in redone else "stale"
             else:
-                ambiguous = fix.page != "*" and self.hits[i] > 1
+                ambiguous = self.scope[i] != "*" and self.hits[i] > 1
                 fix.status = "ambiguous" if ambiguous else "applied"
         self._record()
-        covered = {(f.kind, f.find, f.page) for f in self.fixes}
+        covered = {(f.kind, f.find, s) for f, s in zip(self.fixes, self.scope, strict=True)}
+        covered |= {(f.kind, f.find, f.page) for f in self.fixes}
         next_id = max((int(f.id) for f in self.fixes if f.id.isdigit()), default=0) + 1
         added: dict[str, int] = {}
         for fix in found + self.auto:

@@ -45,6 +45,17 @@ even a book with no drafts out (a finished scan would otherwise come back as a d
 show the grade and Report too. Checked in Dia: Check words on Ratzinger opens its review with
 the 71 rows. 618 fast tests pass.
 
+## A decided "×N" spelling row covers every occurrence (2026-12-01, `fix/many-occurrence-rows`)
+Ratzinger after AI fix words + Rebuild: 2 new open rows, words already decided
+("preisraelitas" kept on p. 39 came back on p. 40). A spelling row stands for all its word's
+occurrences ("×2 ..."), but its decision acted on its page only (and settle's rows are
+`auto: sentence`, page-only by design): a replace fixed only the first occurrence. `fixes.Review`
+now gives a decided spelling row with a ×N context the scope "*" (`self.scope`): applied
+everywhere, kept words never flagged again, covers new rows on any page. Rebuilt a copy
+(scratch/fc2): the 2 rows go stale, grade B -> A. Test books with such rows:
+platon_dialogos_vi_bad (36), philosophy (75), all corrections right everywhere; integration
+tests for them pass. 619 fast tests pass.
+
 ## Plan: books-page (2026-12-01)
 Goal: one "Books" card opens a local Books page with three lists (Inbox → Drafts → Done) that
 takes every book from new to finished, in batches, so only the books that need a person get checked.
