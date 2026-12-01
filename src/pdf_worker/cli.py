@@ -14,6 +14,8 @@ from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
+import ai_client
+
 from pdf_worker import (
     __version__,
     ebook_to_pdf,
@@ -1291,9 +1293,10 @@ def _add_summarize_command(subparsers: argparse._SubParsersAction) -> None:
         "summarize",
         help="Summarize a converted book, part by part, with a free model.",
         description="Summarize a book already converted (its .blocks.jsonl, see `convert`) "
-        "part by part with one of OpenRouter's free models, and write the summary like a "
-        "book. Answers are cached beside the blocks file, so a run stopped by the daily "
-        "quota resumes where it stopped. Needs OPENROUTER_API_KEY (environment, or "
+        "part by part with one of OpenRouter's free models (or any AI ai-client offers, "
+        "--ai), and write the summary like a book. Answers are cached beside the blocks "
+        "file, so a run stopped by the daily quota resumes where it stopped. Needs "
+        "OPENROUTER_API_KEY, or the chosen AI's key (environment, or "
         "/Users/fons/Documents/programs/ai-client/.env). With no --section/--level/--outline "
         "on a terminal it shows the book's outline and asks what to do.",
         epilog="examples:\n"
@@ -1357,7 +1360,14 @@ def _add_summarize_command(subparsers: argparse._SubParsersAction) -> None:
         "most requests each level would take, for the whole book; sends nothing.",
     )
     parser.add_argument("--lang", help="Language of the summary (default: the book's).")
-    parser.add_argument("--model", help="An OpenRouter free model (default: the best one up).")
+    ai = parser.add_mutually_exclusive_group()
+    ai.add_argument("--model", help="An OpenRouter free model (default: the best one up).")
+    ai.add_argument(
+        "--ai",
+        choices=ai_client.choices(),
+        help="Any AI ai-client offers instead of OpenRouter's free models: a route (summary "
+        "starts with a paid model), a provider (groq, lmstudio...) or provider:model.",
+    )
     parser.add_argument(
         "--fresh", action="store_true", help="Ignore the cached answers and ask again."
     )
@@ -1458,8 +1468,8 @@ def _run_summarize(args: argparse.Namespace) -> int:
         levels = [*range(depth + 1), "all"]
         _print_outline(outline, {k: summ.estimate(outline, top, k, cache, **opts) for k in levels})
         return 0
-    chat = summ.ModelChat(args.model)
-    if not chat.client.key:
+    chat = summ.RouteChat(args.ai) if args.ai else summ.ModelChat(args.model)
+    if not args.ai and not chat.client.key:
         raise PdfWorkerError(
             "OPENROUTER_API_KEY is not set: put it in the environment or in "
             "/Users/fons/Documents/programs/ai-client/.env"

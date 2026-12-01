@@ -1,5 +1,14 @@
 # Progress
 
+## summarize --ai: any AI ai-client offers (2026-12-01, branch `feature/ai-choice`)
+- `summarize --ai NAME` (exclusive with `--model`): choices from `ai_client.choices()` (tasks,
+  providers, provider:model; ai-client PR #41), asked through `summarize.RouteChat` with
+  `ai_client.chat(providers=ai_client.route(NAME), failover=True)`. No --ai: OpenRouter free models as before.
+- ui.json: new "Summarise a book" card; the AI field is a dropdown (control-panel turns argparse choices into one).
+- RouteChat sizes parts for DEFAULT_CONTEXT (shortcut: every provider alike; PIECE_WORDS caps parts anyway)
+  and knows no requests left. Cached answers are reused whichever AI is picked: `--fresh` to redo them.
+- Tests: test_summarize.py (RouteChat), test_summarize_cli.py (--ai); fast suite 586 passed.
+
 ## Plan: control-panel (2026-11-27)
 Goal: a delightful, sleek, extremely simple local web UI per program (`./ui.sh`) that runs the
 same CLI commands with live progress, built by a shared engine; pilot on pdf-worker.

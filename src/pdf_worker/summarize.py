@@ -374,11 +374,52 @@ class ModelChat:
         """How many words of a part fit the current model's context, less the prompt and
         room for the answer."""
         entry = self.client.catalog().get(self.model or self._next(), {})
-        words = (entry.get("context_length") or DEFAULT_CONTEXT) / TOKENS_PER_WORD
-        return max(SHORT_WORDS, int(words * 2 / 3) - PROMPT_WORDS)
+        return _fitting_words(entry.get("context_length") or DEFAULT_CONTEXT)
 
     def requests_left(self) -> int | None:
         return self.client.requests_left()
+
+
+def _fitting_words(context: int) -> int:
+    """Words of a part that fit ``context`` tokens, less the prompt and room for the answer."""
+    return max(SHORT_WORDS, int(context / TOKENS_PER_WORD * 2 / 3) - PROMPT_WORDS)
+
+
+class RouteChat:
+    """``ModelChat``'s interface for any AI ai-client offers (one of ``ai_client.choices()``:
+    a task route, a provider or provider:model), asked along its route with failover: a
+    provider that fails is skipped, never waited for."""
+
+    def __init__(self, name: str):
+        self.route = ai_client.route(name)
+        self.model: str | None = None  # provider:model of the last answer
+        self.notes: list[str] = []
+        self.answered: dict[str, int] = {}
+        self.on_wait: Callable[[str, int, int, Exception], None] | None = None  # never called
+
+    def __call__(self, system: str, user: str) -> tuple[str, str]:
+        try:
+            text = ai_client.chat(
+                user, system, providers=self.route, failover=True, temperature=0.2
+            )
+        except ai_client.AIClientError as error:
+            raise SummarizeError(f"no AI answered: {error}") from error
+        answer = ai_client.last_answer
+        for failed in answer["failed"]:
+            note = f"{failed['provider']} was passed over: {failed['reason']}"
+            if note not in self.notes:
+                self.notes.append(note)
+        self.model = f"{answer['provider']}:{answer['model']}"
+        self.answered[self.model] = self.answered.get(self.model, 0) + 1
+        return text, self.model
+
+    def context_words(self) -> int:
+        # shortcut: one size for every provider; parts are split at PIECE_WORDS anyway,
+        # far below it. Ask ai-client for each step's context if a merge ever overflows.
+        return _fitting_words(DEFAULT_CONTEXT)
+
+    def requests_left(self) -> int | None:
+        return None  # not known across providers
 
 
 # The outline.

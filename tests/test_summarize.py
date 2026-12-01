@@ -484,6 +484,35 @@ def test_model_chat_stops_on_the_daily_quota(client):
         sm.ModelChat()("s", "u")
 
 
+def test_route_chat_asks_ai_client_along_the_route(monkeypatch):
+    sent = []
+
+    def chat(user, system, providers, failover, **options):
+        sent.append((user, system, providers, failover))
+        sm.ai_client.last_answer.clear()
+        sm.ai_client.last_answer.update(
+            provider="groq", model="m", failed=[{"provider": "lmstudio", "reason": "off"}]
+        )
+        return "resumen"
+
+    monkeypatch.setattr(sm.ai_client, "chat", chat)
+    rc = sm.RouteChat("groq")
+    assert rc("s", "u") == ("resumen", "groq:m")
+    assert rc("s", "u") == ("resumen", "groq:m")
+    assert sent[0] == ("u", "s", [{"provider": "groq"}], True)
+    assert rc.answered == {"groq:m": 2} and rc.notes == ["lmstudio was passed over: off"]
+    assert rc.requests_left() is None and rc.context_words() > sm.PIECE_WORDS
+
+
+def test_route_chat_no_answer_is_a_summarize_error(monkeypatch):
+    def chat(*args, **kwargs):
+        raise AIClientError("No provider answered")
+
+    monkeypatch.setattr(sm.ai_client, "chat", chat)
+    with pytest.raises(sm.SummarizeError, match="no AI answered"):
+        sm.RouteChat("summary")("s", "u")
+
+
 def test_write_summary_round_trips_headings(book, tmp_path):
     outline = sm.load_outline(book(example_tree()))
     blocks = sm.summarize(outline, outline.root.children, 2, FakeChat(), tmp_path / "c.json")

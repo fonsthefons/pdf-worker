@@ -111,6 +111,18 @@ def test_zero_requests_left_warns_and_given_options_are_not_asked(
     assert "WARNING" in capsys.readouterr().out
 
 
+def test_ai_option_uses_route_chat_without_openrouter_key(book, tmp_path, monkeypatch):  # noqa: F811
+    path = book(example_tree())
+    made = []
+    monkeypatch.setattr(sm, "RouteChat", lambda name: made.append(name) or CliChat(key=""))
+    argv = ["summarize", str(path), "--ai", "groq", "--to", "md", "--out-dir", str(tmp_path)]
+    assert main(argv) == 0
+    assert made == ["groq"] and (tmp_path / "libro.summary-0.md").exists()
+    for bad in (["--ai", "nope"], ["--ai", "groq", "--model", "x"]):
+        with pytest.raises(SystemExit):
+            cli.build_parser().parse_args(["summarize", "b", *bad])
+
+
 def test_missing_key_and_unknown_format(book, capsys, monkeypatch):  # noqa: F811
     path = book(example_tree())
     monkeypatch.setattr(sm, "ModelChat", lambda model=None: CliChat(key=""))

@@ -56,6 +56,27 @@
     "fields": {"pdf": {"label": "Book (PDF)", "dir": "file_conversion/file_inbox"}}
   },
   {
+    "id": "summarize",
+    "title": "Summarise a book",
+    "blurb": "Summarise a converted book, part by part, with the AI you pick.",
+    "command": "summarize",
+    "steps": [
+      "Convert the book first, then pick its folder in file_work.",
+      "Leave AI on Auto for OpenRouter's free models, or pick any AI ai-client offers.",
+      "The summary lands in file_outbox. A stopped run resumes: finished parts are cached."
+    ],
+    "show": ["book", "section", "level", "detail", "ai", "to"],
+    "fields": {
+      "book": {"label": "Book", "dir": "file_conversion/file_work"},
+      "section": {"label": "Parts (numbers from the outline; empty: the whole book)"},
+      "level": {"label": "Split depth (0: one summary per part)"},
+      "detail": {"label": "Length"},
+      "ai": {"label": "AI"},
+      "to": {"label": "Formats", "kind": "multi", "join": ",", "default": ["pdf", "md"],
+             "options": ["pdf", "md", "epub", "html", "txt", "docx"]}
+    }
+  },
+  {
     "id": "find-book",
     "title": "Find a free book",
     "blurb": "Find a free copy online, download the best one and check its quality.",
