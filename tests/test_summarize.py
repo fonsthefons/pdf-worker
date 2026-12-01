@@ -261,7 +261,8 @@ def test_long_leaf_split_at_paragraph_ends(book, tmp_path):
     assert len(chat.calls) == 3
     assert "p0" in chat.calls[0] and "p1" in chat.calls[0] and "p2" not in chat.calls[0]
     assert "p2" in chat.calls[1] and "Merge" in chat.calls[2]
-    assert "This is piece 1 of 2 of the part.\n" in chat.calls[0]
+    assert "piece 1 of 2 of the part. The part goes on after it: don't add" in chat.calls[0]
+    assert "don't add a conclusion" not in chat.calls[1]
     assert "previous" not in chat.calls[0]
     assert "This is piece 2 of 2 of the part and continues the previous one" in chat.calls[1]
     assert f"previous piece ends: «Final 1. {words(20)}». Don't repeat it." in chat.calls[1]
@@ -553,9 +554,9 @@ def test_edited_prompt_is_sent_and_cached_apart(book, tmp_path):
     cache = tmp_path / "c.json"
     sm.summarize(outline, outline.root.children, 0, FakeChat(), cache)
     chat = FakeChat()
-    edited = "Short {percent}% in {lang} {x}"
+    edited = "Short {percent}% in {lang} {language} {x}"
     sm.summarize(outline, outline.root.children, 0, chat, cache, prompt=edited)
-    assert chat.systems[0].startswith("Short 15% in es {x}") and len(chat.calls) == 2
+    assert chat.systems[0].startswith("Short 15% in es Spanish {x}") and len(chat.calls) == 2
     again = FakeChat()
     sm.summarize(outline, outline.root.children, 0, again, cache)
     assert not again.calls  # the usual prompt's answers are still cached
