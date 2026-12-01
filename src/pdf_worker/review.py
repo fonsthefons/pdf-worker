@@ -25,10 +25,19 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pymupdf
+from ai_client import check
 
 from pdf_worker import paddle_ocr
 from pdf_worker.errors import PdfWorkerError
-from pdf_worker.fixes import Fix, default_fixes_path, read_fixes, write_fixes
+from pdf_worker.fixes import (
+    _COUNT_RE,
+    _SENTENCE,
+    Fix,
+    _word_pattern,
+    default_fixes_path,
+    read_fixes,
+    write_fixes,
+)
 from pdf_worker.mixed_script import _tsv
 from pdf_worker.ocr import available_languages, tesseract_path
 
@@ -256,10 +265,48 @@ def page_html(title: str, rows: list[dict], proposals: dict[str, dict]) -> str:
     return template.replace("__TITLE__", html.escape(title))
 
 
+def _backup(fixes_path: Path, folder: Path) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    backup = folder / f"{fixes_path.stem}.{time.strftime('%Y%m%d-%H%M%S')}.tsv"
+    backup.write_bytes(fixes_path.read_bytes())
+
+
+def settle(fixes_path: Path, language: str, backup_folder: Path) -> tuple[int, int]:
+    """Ask the sentence check about the open spelling rows, as the build does: a change
+    becomes a replacement, a keep an ignore (``auto: sentence``); the rest stay open.
+    Returns (settled, open rows asked about). The file is backed up and written only if
+    something was settled."""
+    fixes = read_fixes(fixes_path)
+    rows = [f for f in open_rows(fixes) if f.kind == "spelling" and not f.action]
+    text, flags, asked = "", [], []
+    for row in rows:
+        context = _COUNT_RE.sub("", row.context)
+        if found := _word_pattern(row.find).search(context):  # a whole word, not inside another
+            start = len(text) + found.start()
+            end = len(text) + found.end()
+            flags.append(check.Flag("spelling", start, end, found[0], "", context, ""))
+            asked.append(row)
+            text += context + "\n\n"  # a paragraph break ends a sentence
+    settled = 0
+    verdicts = check.settle(text, flags, language) if flags else []
+    for row, (_, verdict, value) in zip(asked, verdicts, strict=True):
+        if verdict == "change" and value:
+            row.action, row.value = "replace", value
+        elif verdict == "keep":
+            row.action = "ignore"
+        else:
+            continue
+        row.status, row.type = "applied", _SENTENCE
+        settled += 1
+    if settled:
+        _backup(fixes_path, backup_folder)
+        write_fixes(fixes_path, fixes)
+    return settled, len(rows)
+
+
 def merge(fixes_path: Path, decisions_tsv: str, backup_folder: Path) -> Counter:
     """Set action/value (and a widened find) of each decided row; back the file up first."""
-    backup = backup_folder / f"{fixes_path.stem}.{time.strftime('%Y%m%d-%H%M%S')}.tsv"
-    backup.write_bytes(fixes_path.read_bytes())
+    _backup(fixes_path, backup_folder)
     fixes = read_fixes(fixes_path)
     by_id = {fix.id: fix for fix in fixes}
     counts: Counter = Counter()

@@ -31,9 +31,14 @@ then follows them.
 
 ## Browser page
 
-`./ui.sh` opens the main commands as task cards in a browser page (convert a book, fix OCR words,
-mark the layout, Kindle, find a book). It uses the sibling repo `../control-panel`, which `./install.sh`
+`./ui.sh` opens the main commands as task cards in a browser page (Books, summarise pasted text,
+find a book). It uses the sibling repo `../control-panel`, which `./install.sh`
 clones; the tasks are in `ui.json`, and `tests/test_ui_tasks.py` keeps them in step with the CLI.
+
+The **Books** card opens `pdf-worker books`, one local page with three lists:
+- **Inbox:** tick books, choose formats and press *Prepare selected*. Each book gets OCR and a draft, one at a time. For scans, "AI fixes doubtful words" is on by default.
+- **Drafts:** each shows "N words to check · M pages with odd layout". *AI fix words* runs `pdf-worker settle` on the open words with no rebuild. *Check words* opens the review page and *Teach layout* opens the mark page. *Finish* runs `process FILE --finish`. A book with nothing to check finishes on its own.
+- **Done:** the outputs (Show in Finder), *Summarise*, *Send to Kindle* and *Reopen*. *Summarise* shows the outline to tick parts, a depth picker with its request counts, and a live cost check before Send.
 
 ## Setup
 

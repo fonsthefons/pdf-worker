@@ -42,6 +42,7 @@ from pdf_worker import (
     epub_mimetype,
     epub_reader,
     kindle,
+    marking,
     review,
     spreads,
 )
@@ -57,6 +58,7 @@ EBOOKS = {".fb2", ".mobi", ".txt"}  # laid out as a PDF, then built like a PDF
 PADDLE_MARK = "paddle"  # in a work folder: build from PaddleOCR-VL's blocks
 DRAFT_MARK = "draft"  # in a work folder: drafts are out, waiting for the review
 PREPARED = "prepared.json"  # in a work folder: how the text was obtained
+LAYOUT = "layout.json"  # in a work folder: {"doubtful_pages": n} after a draft build
 SETTINGS = "settings.json"  # in a work folder: the book's formats and convert options
 CHOSEN = "copy.json"  # in a folder book's work folder: the copy used, and why
 MARGIN_KINDS = ("margin-est", "margin-missing")  # the rows that hold a born-digital book
@@ -85,11 +87,13 @@ def process(
     on_step: Callable[[str, str], Callable[[int, int], None]] | None = None,
     book: str | Path | None = None,
     settings: dict | None = None,
+    finish: bool = False,
 ) -> list[BookResult]:
     """Process every file in ``root/file_inbox``; a failing book doesn't stop the rest.
     ``book``: only this file, copied into the inbox first if it isn't there. ``settings``
     (``formats``, ``BOOK_OPTIONS``) are saved for each book processed and used by its
-    later runs too."""
+    later runs too. ``finish``: a draft is rebuilt as final without waiting for review
+    decisions (a book with no draft is run as usual)."""
     root = Path(root)
     for folder in (root / INBOX, root / WORK / CONVERTED, root / OUTBOX / DRAFTS):
         folder.mkdir(parents=True, exist_ok=True)
@@ -103,7 +107,7 @@ def process(
             continue
         say(f"{path.name}:")
         try:
-            results.append(_process_book(root, path, engine, say, on_step, settings or {}))
+            results.append(_process_book(root, path, engine, say, on_step, settings or {}, finish))
         except PdfWorkerError as exc:
             results.append(BookResult(path.name, "failed", str(exc)))
     return results
@@ -135,6 +139,73 @@ def clean(paths: list[Path]) -> None:
             path.unlink(missing_ok=True)
 
 
+def books(root: str | Path) -> dict:
+    """The books by stage: ``new`` (in the inbox, no draft yet), ``drafts`` (waiting for
+    the review) and ``done`` (originals in ``file_work/converted``, with the outputs that
+    exist in the outbox). Each has name, kind (scan/text/ebook/unknown before prepare) and
+    formats; paths are strings."""
+    root = Path(root)
+    found = {"new": [], "drafts": [], "done": []}
+
+    def item(path: Path) -> dict:
+        work = root / WORK / path.name
+        info = json.loads((work / PREPARED).read_text()) if (work / PREPARED).exists() else {}
+        kind = "unknown"
+        if info:
+            kind = "ebook" if info.get("how", "").startswith("ebook") else "text"
+            kind = "scan" if info.get("ocr") else kind
+        formats = _settings(work, {}).get("formats", DEFAULT_FORMATS)
+        return {"name": path.name, "kind": kind, "formats": list(formats)}
+
+    for path in _listed(root / INBOX):
+        if path.name.startswith(".") or _is_marks(path):
+            continue
+        entry, work = item(path), root / WORK / path.name
+        if (work / DRAFT_MARK).exists():
+            pdf = work / f"{_stem(path)}.pdf"
+            holding, optional = _holding(read_fixes(default_fixes_path(pdf)), work)
+            found["drafts"].append(
+                entry
+                | {
+                    "words": len(holding),
+                    "optional": optional,
+                    "report": str(work / "report.md"),
+                    "review_pdf": str(pdf),
+                    "layout": _read_json(work / LAYOUT),
+                }
+            )
+        else:
+            found["new"].append(entry)
+    for path in _listed(root / WORK / CONVERTED):
+        if path.name.startswith(".") or _is_marks(path):
+            continue
+        outputs = [o for o in _outputs(root / OUTBOX, _stem(path)) if o.exists()]
+        found["done"].append(
+            item(path) | {"outputs": [str(o) for o in outputs], "original": str(path)}
+        )
+    return found
+
+
+def reopen(root: str | Path, name: str) -> None:
+    """Move a finished book's original (and its marks files) from ``file_work/converted``
+    back into the inbox, so the next run rebuilds it. Never overwrites: refused if the
+    inbox already holds something of that name. The outbox files stay until the rebuild
+    replaces them."""
+    root = Path(root)
+    filed = root / WORK / CONVERTED / name
+    if not filed.exists():
+        raise PdfWorkerError(f"no finished book named '{name}'")
+    moves = [(filed, root / INBOX / name)]
+    if filed.is_file():
+        for given in (default_marks_path(filed), prev_path(default_marks_path(filed))):
+            if given.exists():
+                moves.append((given, root / INBOX / given.name))
+    if taken := [t.name for _, t in moves if t.exists()]:
+        raise PdfWorkerError(f"the inbox already has {', '.join(taken)}")
+    for source, target in moves:
+        os.replace(source, target)
+
+
 def _listed(folder: Path) -> list[Path]:
     return sorted(folder.iterdir()) if folder.is_dir() else []
 
@@ -148,7 +219,7 @@ def _stem(entry: Path) -> str:
     return entry.name if entry.is_dir() else entry.stem
 
 
-def _process_book(root, entry, engine, say, on_step, given) -> BookResult:
+def _process_book(root, entry, engine, say, on_step, given, finish=False) -> BookResult:
     """``entry``: a book's file, or a folder of copies of it (the best one is used)."""
     name, stem = entry.name, _stem(entry)
     outbox, work = root / OUTBOX, root / WORK / entry.name
@@ -182,8 +253,12 @@ def _process_book(root, entry, engine, say, on_step, given) -> BookResult:
         not marked.exists() or given_marks.stat().st_mtime > marked.stat().st_mtime
     ):
         shutil.copy2(given_marks, marked)
-    if reviewed and not any(
-        f.exists() and f.stat().st_mtime > draft_mark.stat().st_mtime for f in (fixes, marked)
+    if (
+        reviewed
+        and not finish
+        and not any(
+            f.exists() and f.stat().st_mtime > draft_mark.stat().st_mtime for f in (fixes, marked)
+        )
     ):
         return BookResult(name, "waiting", f"{chosen}to review", pdf)
     if not pdf.exists():
@@ -220,8 +295,26 @@ def _process_book(root, entry, engine, say, on_step, given) -> BookResult:
         if optional and not left:
             undecided = f"; {optional} row(s) left for an optional review"
         return _finish(root, entry, graded + undecided)
+    _count_doubtful(pdf, marked, work / LAYOUT)
     draft_mark.touch()
     return BookResult(name, "draft", f"{graded}; {left} row(s) to review", pdf)
+
+
+def _read_json(path: Path):
+    return json.loads(path.read_text()) if path.exists() else None
+
+
+def _count_doubtful(pdf: Path, marks_path: Path, out: Path) -> None:
+    """Save how many pages the style sheet finds doubtful (about 6 s per 300 pages)."""
+    try:
+        with open_pdf(pdf) as doc:
+            classified = marking.Book(doc, pdf, marks_path).classified()
+    except Exception:  # only an extra for the Books page: never fail the draft over it
+        return
+    count, page = 0, 0
+    while (page := classified.next_doubtful(page)) is not None:
+        count += 1
+    _write_text(out, json.dumps({"doubtful_pages": count}))
 
 
 def _holding(rows, work: Path) -> tuple[list, int]:
@@ -457,7 +550,7 @@ def _build(
         # The original's PDF metadata and file name, not the copy's.
         source_pdf=original if original.suffix.lower() == ".pdf" else pdf,
         layout_rows=layout,
-        sentence_check=bool(settings.get("sentence_check")) and _is_scan(pdf.parent),
+        sentence_check=bool(settings.get("sentence_check", True)) and _is_scan(pdf.parent),
         **{k: settings[k] for k in BOOK_OPTIONS if k in settings},
     )
 

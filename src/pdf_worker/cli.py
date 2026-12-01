@@ -2,10 +2,12 @@
 
 import argparse
 import codecs
+import json
 import os
 import re
 import select
 import shlex
+import signal
 import subprocess
 import sys
 import time
@@ -32,7 +34,7 @@ from pdf_worker import (
 from pdf_worker import convert as conversion
 from pdf_worker import summarize as summ
 from pdf_worker.errors import PdfWorkerError
-from pdf_worker.fixes import default_fixes_path, read_fixes
+from pdf_worker.fixes import SPELL_LANGUAGES, default_fixes_path, read_fixes
 from pdf_worker.text_extraction import (
     DEFAULT_PAGE_SEPARATOR,
     default_output_path,
@@ -802,7 +804,10 @@ def _add_review_command(subparsers: argparse._SubParsersAction) -> None:
         "--fixes", type=Path, help="Review file (default: <pdf stem>.fixes.tsv next to the PDF)."
     )
     parser.add_argument("--no-model", action="store_true", help="Don't ask the model.")
-    parser.add_argument("--port", type=int, default=review.PORT, help="Local port of the page.")
+    parser.add_argument(
+        "--port", type=int, default=review.PORT, help="Local port of the page (0: a free one)."
+    )
+    parser.add_argument("--no-browser", action="store_true", help="Don't open the browser.")
     parser.add_argument(
         "--paddle-cache",
         type=Path,
@@ -855,15 +860,69 @@ def _run_review(args: argparse.Namespace) -> int:
         server = review.serve(page, on_decisions, args.port)
     except OSError as exc:
         raise PdfWorkerError(f"Port {args.port} is busy ({exc}); try --port.") from exc
-    url = f"http://127.0.0.1:{args.port}/"
+    url = f"http://127.0.0.1:{server.server_address[1]}/"
     print(f"Review page: {url} (Ctrl+C to stop when you have saved)")
-    webbrowser.open(url)
+    if not args.no_browser:
+        webbrowser.open(url)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
         server.server_close()
+    return 0
+
+
+def _add_settle_command(subparsers: argparse._SubParsersAction) -> None:
+    parser = subparsers.add_parser(
+        "settle",
+        help="Let the sentence check settle a book's open spelling rows.",
+        description="Ask a free OpenRouter model about the spelling rows of the review file "
+        "still to decide (their context is sent): its corrections and keeps are written "
+        "into the rows (auto: sentence), the rest stay open. Needs the book's language "
+        "(its settings.json or prepared.json).",
+    )
+    parser.add_argument("pdf", type=Path, help="The PDF given to convert.")
+    parser.add_argument(
+        "--fixes", type=Path, help="Review file (default: <pdf stem>.fixes.tsv next to the PDF)."
+    )
+    parser.set_defaults(handler=_run_settle)
+
+
+def _run_settle(args: argparse.Namespace) -> int:
+    fixes_path = args.fixes or default_fixes_path(args.pdf)
+    if not fixes_path.exists():
+        raise PdfWorkerError(f"No review file {fixes_path}: convert the PDF first.")
+    language = ""
+    for name in (inbox.SETTINGS, inbox.PREPARED):
+        path = args.pdf.with_name(name)
+        if not language and path.exists():
+            language = json.loads(path.read_text()).get("language", "")
+    if not language:  # the build's own guess, on the first pages' text (at most 20,000 characters)
+        from pdf_worker.document import open_pdf
+
+        sample = ""
+        with open_pdf(args.pdf) as doc:
+            for page in doc:
+                sample += page.get_text() + " "
+                if len(sample) >= 20_000:
+                    break
+        if sample.strip():
+            language = conversion.guess_language(sample)
+            print(f"Language not recorded; guessed {language!r}.")
+    if language not in SPELL_LANGUAGES:
+        print(f"No sentence check for language {language or '(not recorded)'!r}; nothing done.")
+        return 0
+    mark = args.pdf.with_name(inbox.DRAFT_MARK)
+    # The AI's edits are not a human review: refresh the draft mark, unless a real review
+    # (fixes newer than the mark) is already there to be counted.
+    reviewed = mark.exists() and fixes_path.stat().st_mtime > mark.stat().st_mtime
+    settled, total = review.settle(fixes_path, language, review.review_folder(args.pdf))
+    if settled and mark.exists() and not reviewed:
+        os.utime(mark)
+    print(f"settled {settled} of {total}; {total - settled} left")
+    if total and not settled:
+        print("Nothing settled: no OpenRouter key or free requests, or no answer.")
     return 0
 
 
@@ -961,9 +1020,14 @@ def _add_process_command(subparsers: argparse._SubParsersAction) -> None:
         action=argparse.BooleanOptionalAction,
         help="Scans only: a free OpenRouter model settles each suspect word from its "
         "sentence (corrects it, or finds it right) instead of leaving a row to review; "
-        "rows it can't settle stay. Kept for the book's later runs until "
-        "--no-sentence-check (the rows it wrote stay). Off by default: no model call "
-        "unless set for the book.",
+        "rows it can't settle stay. On by default; --no-sentence-check turns it off, and "
+        "the choice is kept for the book's later runs (the rows it wrote stay).",
+    )
+    parser.add_argument(
+        "--finish",
+        action="store_true",
+        help="Rebuild a book whose drafts are out as final now, without waiting for review "
+        "decisions (open rows are left undecided). A book without drafts is run as usual.",
     )
     parser.add_argument(
         "--clean",
@@ -1043,6 +1107,7 @@ def _run_process(args: argparse.Namespace) -> int:
                     fixes=None,
                     no_model=False,
                     port=review.PORT,
+                    no_browser=False,
                     paddle_cache=args.paddle_cache,
                 )
             )
@@ -1084,6 +1149,51 @@ def _clean(folder: Path) -> int:
     return 0
 
 
+def _add_books_command(subparsers: argparse._SubParsersAction) -> None:
+    parser = subparsers.add_parser(
+        "books",
+        help="A local web page that takes the books of FOLDER from new to done.",
+        description="Open a local web page listing the books of FOLDER/file_inbox by stage "
+        "(new, drafts, done). Prepare, finish, AI-fix words and Send to Kindle are queued and "
+        "run one at a time (`process`, `settle`, `kindle`); Check words and Teach layout open "
+        "`review` / `mark` of a draft. Ctrl+C stops the page and what it started.",
+    )
+    parser.add_argument(
+        "folder",
+        type=Path,
+        nargs="?",
+        default=PROCESS_FOLDER,
+        help="Folder holding file_inbox (default: ./file_conversion).",
+    )
+    parser.add_argument("--port", type=int, default=0, help="Local port (default: a free one).")
+    parser.add_argument("--no-browser", action="store_true", help="Don't open the browser.")
+    parser.set_defaults(handler=_run_books)
+
+
+def _run_books(args: argparse.Namespace) -> int:
+    from pdf_worker import books_page
+
+    books = books_page.Books(args.folder)
+    try:
+        server = books_page.serve(books, args.port)
+    except OSError as exc:
+        raise PdfWorkerError(f"Port {args.port} is busy ({exc}); try --port.") from exc
+    url = f"http://127.0.0.1:{server.server_address[1]}/"
+    print(f"Books page: {url} (Ctrl+C to stop)", flush=True)
+    if not args.no_browser:
+        webbrowser.open(url)
+    # A stop by SIGTERM (as the control panel sends) also runs the cleanup below.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+        books.close()
+    return 0
+
+
 def _process_folder(args: argparse.Namespace) -> list[inbox.BookResult]:
     say = lambda message: print(message, flush=True)  # noqa: E731 (in step with stderr's progress)
     results = inbox.process(
@@ -1093,6 +1203,7 @@ def _process_folder(args: argparse.Namespace) -> list[inbox.BookResult]:
         on_step=_progress,
         book=args.book,
         settings=args.settings,
+        finish=args.finish,
     )
     if not results:
         print(f"Nothing in {args.folder / inbox.INBOX}.")
@@ -1138,6 +1249,7 @@ CHEAT_SHEET = [
             ("pdf-worker process --mark", "Mark each new book first, then build, then review"),
             ("pdf-worker process", "Again later: reviews waiting books, finishes reviewed ones"),
             ("pdf-worker process --clean", "Delete work files and originals of finished books"),
+            ("pdf-worker books", "The same steps on a web page: new, drafts, done"),
         ],
     ),
     (
@@ -1606,8 +1718,10 @@ def build_parser() -> argparse.ArgumentParser:
     _add_highlights_command(subparsers)
     _add_rebuild_epub_command(subparsers)
     _add_review_command(subparsers)
+    _add_settle_command(subparsers)
     _add_mark_command(subparsers)
     _add_process_command(subparsers)
+    _add_books_command(subparsers)
     _add_virus_check_command(subparsers)
     _add_summarize_command(subparsers)
     _add_help_command(subparsers)

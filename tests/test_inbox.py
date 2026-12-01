@@ -145,6 +145,24 @@ def test_a_scan_is_held_by_a_spelling_row(make_pdf, tmp_path, monkeypatch):
     assert scan.state == "draft"
 
 
+def test_doubtful_pages_are_counted_into_layout_json(make_pdf, tmp_path, monkeypatch):
+    class Found:
+        def next_doubtful(self, after):
+            return {0: 2, 2: 5}.get(after)
+
+    class FakeBook:
+        def __init__(self, doc, pdf, marks_path):
+            pass
+
+        def classified(self):
+            return Found()
+
+    monkeypatch.setattr(inbox.marking, "Book", FakeBook)
+    pdf = make_pdf(TEXT)
+    inbox._count_doubtful(pdf, tmp_path / "x.marks.json", tmp_path / inbox.LAYOUT)
+    assert inbox._read_json(tmp_path / inbox.LAYOUT) == {"doubtful_pages": 2}
+
+
 def test_book_to_review_waits_in_drafts_until_reviewed(make_pdf, tmp_path, monkeypatch):
     monkeypatch.setattr(inbox, "read_fixes", lambda path: [MARGIN])
     root = tmp_path / "root"
@@ -156,6 +174,8 @@ def test_book_to_review_waits_in_drafts_until_reviewed(make_pdf, tmp_path, monke
     assert first.state == "draft"
     assert {"sample.epub", "sample.pdf", "sample.typ"} <= {p.name for p in drafts.iterdir()}
     assert (root / inbox.INBOX / "sample.pdf").exists()
+
+    assert inbox.books(root)["drafts"][0]["layout"] == {"doubtful_pages": 0}
 
     [second] = inbox.process(root)  # no decisions saved since the draft
     assert second.state == "waiting"
@@ -333,6 +353,87 @@ def test_clean_keeps_the_inbox_books_and_the_finished_files(tmp_path):
         "file_outbox/drafts/waiting.epub",
         "file_work/waiting.pdf/waiting.pdf",
     ]
+
+
+def test_the_sentence_check_is_on_for_scans_unless_turned_off(make_pdf, tmp_path, monkeypatch):
+    given = []
+    real = convert.convert_pdf
+    monkeypatch.setattr(
+        convert, "convert_pdf", lambda *a, **k: given.append(k["sentence_check"]) or real(*a, **k)
+    )
+    for name, settings in (("on", {}), ("off", {"sentence_check": False})):
+        root = tmp_path / name
+        (root / inbox.INBOX).mkdir(parents=True)
+        os.replace(make_pdf(TEXT), root / inbox.INBOX / "b.pdf")
+        work = root / inbox.WORK / "b.pdf"
+        work.mkdir(parents=True)
+        shutil.copy(root / inbox.INBOX / "b.pdf", work / "b.pdf")
+        (work / inbox.PREPARED).write_text('{"ocr": true}')
+        inbox.process(root, settings=settings)
+    assert given == [True, False]
+
+
+def test_books_finish_and_reopen(make_pdf, tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        inbox, "read_fixes", lambda path: [MARGIN] if "held.pdf" in str(path) else []
+    )
+    root = tmp_path / "root"
+    (root / inbox.INBOX).mkdir(parents=True)
+    for name in ("held.pdf", "ok.pdf"):
+        os.replace(make_pdf(TEXT), root / inbox.INBOX / name)
+    inbox.process(root)
+    os.replace(make_pdf(TEXT), root / inbox.INBOX / "new.pdf")
+
+    listed = inbox.books(root)
+
+    [new] = listed["new"]
+    assert (new["name"], new["kind"], new["formats"]) == (
+        "new.pdf",
+        "unknown",
+        ["epub", "pdf", "typ"],
+    )
+    [held] = listed["drafts"]
+    work = root / inbox.WORK / "held.pdf"
+    assert (held["name"], held["kind"], held["words"], held["optional"]) == (
+        "held.pdf",
+        "text",
+        1,
+        0,
+    )
+    assert held["report"] == str(work / "report.md")
+    assert held["review_pdf"] == str(work / "held.pdf")
+    [ok] = listed["done"]
+    out = root / inbox.OUTBOX
+    assert ok["name"] == "ok.pdf"
+    assert ok["outputs"] == [str(out / f"ok.{e}") for e in ("epub", "pdf", "typ")]
+    assert ok["original"] == str(root / inbox.WORK / inbox.CONVERTED / "ok.pdf")
+
+    # finish: waits without it, builds the final with it
+    assert [r.state for r in inbox.process(root, book=root / inbox.INBOX / "held.pdf")] == [
+        "waiting"
+    ]
+    [done] = inbox.process(root, book=root / inbox.INBOX / "held.pdf", finish=True)
+    assert done.state == "finished"
+    assert (out / "held.epub").exists()
+    # finish without a draft is a normal run
+    [fresh] = inbox.process(root, book=root / inbox.INBOX / "new.pdf", finish=True)
+    assert fresh.state == "finished"
+
+    # reopen: the original and its marks come back; the outputs stay
+    converted = root / inbox.WORK / inbox.CONVERTED
+    (converted / "ok.marks.json").write_text("{}")
+    inbox.reopen(root, "ok.pdf")
+    assert (root / inbox.INBOX / "ok.pdf").exists() and (
+        root / inbox.INBOX / "ok.marks.json"
+    ).exists()
+    assert not (converted / "ok.pdf").exists() and (out / "ok.epub").exists()
+    with pytest.raises(inbox.PdfWorkerError, match="no finished book"):
+        inbox.reopen(root, "ok.pdf")
+    # refused, not overwritten, when the inbox has that name
+    shutil.copy2(root / inbox.INBOX / "ok.pdf", converted / "ok.pdf")
+    with pytest.raises(inbox.PdfWorkerError, match="already has ok.pdf"):
+        inbox.reopen(root, "ok.pdf")
+    assert (converted / "ok.pdf").exists()
 
 
 def _mimetype_last(epub, out):

@@ -6,6 +6,10 @@ pdf-worker: convert, OCR and clean up PDFs and ebooks (EPUB, Markdown, Kindle).
   ./ui.sh
       The same commands in a browser page (big task cards and a Run button)
 
+  .venv/bin/pdf-worker books
+      The Books page: prepare books from file_inbox, check only what's flagged,
+      finish, then summarise or send to Kindle (Inbox → Drafts → Done)
+
   .venv/bin/pdf-worker convert book.pdf
       Convert a PDF to book.epub (add --to md|html|txt|docx|pdf for other formats)
 
@@ -15,8 +19,14 @@ pdf-worker: convert, OCR and clean up PDFs and ebooks (EPUB, Markdown, Kindle).
   .venv/bin/pdf-worker process book.pdf --to epub,pdf
       Process just one book, choosing the output formats
 
-  .venv/bin/pdf-worker process book.pdf --sentence-check
-      Scans: a free model settles suspect words from their sentence (fewer rows to review)
+  .venv/bin/pdf-worker process book.pdf --no-sentence-check
+      Scans: by default a free model settles suspect words from their sentence; this turns it off
+
+  .venv/bin/pdf-worker settle file_work/<book>/<book>.pdf
+      A draft: let the AI settle its still-open words (no rebuild)
+
+  .venv/bin/pdf-worker process book.pdf --finish
+      Build a draft as final even with words left open
 
   .venv/bin/pdf-worker find-book --title "Confesiones" --author Agustín
       Find a free copy online, download the best one and check its quality
