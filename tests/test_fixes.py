@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 from pdf_worker.fixes import Fix, Review, default_fixes_path, read_fixes, write_fixes
 from pdf_worker.inline import margin_ref, page_mark, plain, styled
 from pdf_worker.review import open_rows
@@ -145,6 +147,25 @@ def test_ambiguous_find_changes_only_the_first():
     out, _, review = _run([Fix("1", "1", "spelling", "teh", action="replace", value="the")], blocks)
     assert plain(out[0].text) == "the cat and teh dog"
     assert review.fixes[0].status == "ambiguous"
+
+
+def test_a_decided_row_for_several_occurrences_covers_them_all():
+    """Ratzinger: a "×2" word kept (by settle's model) on p. 39 came back open on p. 40."""
+    blocks = [
+        Paragraph(page_mark(0, "39") + "Las raíces preisraelitas y el ipodrias del nombre."),
+        Paragraph(page_mark(1, "40") + "Contactos preisraelitas y otro ipodrias aquí."),
+    ]
+    _, _, first = _run([], blocks)
+    rows = {f.find: f for f in first.fixes if f.kind == "spelling"}
+    assert rows["preisraelitas"].context.startswith("×2 ")  # one row for both pages
+    kept = replace(rows["preisraelitas"], action="ignore", type="auto: sentence")
+    fixed = replace(rows["ipodrias"], action="replace", value="¿podrías")
+
+    out, added, second = _run([kept, fixed], blocks)
+
+    assert "spelling" not in added  # neither word comes back, on any page
+    assert plain(out[1].text) == "Contactos preisraelitas y otro ¿podrías aquí."
+    assert [f.status for f in second.fixes] == ["applied", "applied"]  # not "ambiguous"
 
 
 def test_spelling_knows_inflections_and_long_foreign_words():
