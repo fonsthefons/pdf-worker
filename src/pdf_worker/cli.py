@@ -1303,14 +1303,28 @@ def _add_summarize_command(subparsers: argparse._SubParsersAction) -> None:
         "  pdf-worker summarize book.pdf --outline\n"
         "      the numbered outline and the requests each level would cost; sends nothing\n"
         "  pdf-worker summarize book.pdf --section 'II. > 1.' --level 1 --detail brief\n"
-        "  pdf-worker summarize book.pdf --section 7 --section 12 --keep-bold --to md\n",
+        "  pdf-worker summarize book.pdf --section 7 --section 12 --keep-bold --to md\n"
+        "  pdf-worker summarize notes.md --ai groq --check\n"
+        "      what would be sent (requests, tokens, cost, the first prompt); sends nothing\n",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
         "book",
         type=Path,
-        help="The book: its .blocks.jsonl, its work folder in file_work/, or the book in "
-        "file_inbox/ (convert it first).",
+        help="The book: its .blocks.jsonl, its work folder in file_work/, the book in "
+        "file_inbox/ (convert it first), or a .md/.txt text (# headings make its parts).",
+    )
+    parser.add_argument(
+        "--prompt",
+        default=summ.SYSTEM,
+        help="The instructions sent with every request; {percent} and {lang} are filled in. "
+        "Edit them to change what the summary keeps.",
+    )
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Show what would be sent (requests, tokens, whether the AI holds them, the cost "
+        "of a paid AI, the first prompt in full) and stop; sends nothing.",
     )
     parser.add_argument(
         "--section",
@@ -1457,10 +1471,14 @@ def _run_summarize(args: argparse.Namespace) -> int:
             raise PdfWorkerError(
                 f"unknown format {fmt!r}; choose from {', '.join(conversion.FORMATS)}"
             )
-    blocks_path = summ.find_blocks(args.book)
-    stem = blocks_path.name[: -len(inbox.BLOCKS)]
+    if args.book.suffix.lower() in summ.TEXT_SUFFIXES and args.book.is_file():
+        blocks_path, stem = args.book, args.book.stem  # a text: the cache sits beside it
+        outline = summ.text_outline(args.book)
+    else:
+        blocks_path = summ.find_blocks(args.book)
+        stem = blocks_path.name[: -len(inbox.BLOCKS)]
+        outline = summ.load_outline(blocks_path, args.skip)
     cache = blocks_path.with_name(f"{stem}.summaries.json")
-    outline = summ.load_outline(blocks_path, args.skip)
     depth = max((node.depth for node in outline.nodes()), default=0)
     opts = {"lang": args.lang, "detail": args.detail, "keep_bold": args.keep_bold}
     if args.outline:
@@ -1488,11 +1506,39 @@ def _run_summarize(args: argparse.Namespace) -> int:
     level = 0 if args.level is None else args.level
     nodes = summ.select(outline, args.section)
     needed = summ.estimate(outline, nodes, level, cache, **opts)
+    opts["prompt"] = None if args.prompt == summ.SYSTEM else args.prompt
+    found = summ.check(outline, nodes, level, chat, cache, fresh=args.fresh, **opts)
+    limits, left = chat.limits(), chat.requests_left()
+    cost = found.cost(limits)
+    price = (
+        "free" if cost == 0 else "cost unknown" if cost is None
+        else f"about ${cost:.4f}" if cost >= 0.0001 else "under $0.0001"
+    )  # fmt: skip
+    print(
+        f"{found.requests} requests to send (at most {needed} with retries), about "
+        f"{found.prompt_tokens} prompt + {found.answer_tokens} answer tokens, the largest "
+        f"{found.biggest}; {price}.",
+        file=sys.stderr,
+    )
+    for step in limits:
+        size = f"{step['context']} tokens a request" if step["context"] else "size unknown"
+        paid = " (paid)" if step["price"] and any(step["price"]) else ""
+        print(f"  {step['provider']}:{step['model']}{paid}: {size}", file=sys.stderr)
+    blocked = found.blocked(limits, left)
+    if args.check:
+        if blocked:
+            print(f"Would not be sent: {blocked}")
+        if found.first is None:
+            print("Nothing to send: every answer is cached (--fresh asks again).")
+        else:
+            system, user = found.first
+            print(f"First request of {found.requests}.\n\n--- instructions ---\n{system}")
+            print(f"\n--- message ---\n{user}")
+        return 0
+    if blocked:
+        raise PdfWorkerError(f"nothing sent: {blocked}")
     if asking:
-        left = chat.requests_left()
-        over = left is not None and needed > left
-        warn = "  WARNING: more than the free requests left today" if over else ""
-        print(f"At most {needed} requests; {'unknown' if left is None else left} left today.{warn}")
+        print(f"At most {needed} requests; {'unknown' if left is None else left} left today.")
         if not _ask_parsed("Go? [Y/n]", _yes(True)):
             return 0
 
