@@ -219,8 +219,34 @@ def drafted(folder):
     return folder
 
 
+def test_a_finished_books_open_words_can_be_checked_and_rebuilt(books, folder, monkeypatch):
+    shown = []
+    monkeypatch.setattr(books_page.subprocess, "run", lambda args, **kw: shown.append(args))
+    root = folder.resolve()
+    work = root / inbox.WORK / "c.pdf"
+    work.mkdir()
+    (work / "c.pdf").write_bytes(b"%PDF")
+    (work / "report.md").write_text("**Grade B** (final). Open review rows: 1")
+    with pytest.raises(PdfWorkerError, match="no draft or finished book"):
+        books.act("settle", {"name": "x.pdf"})
+
+    [done] = books.books()["done"]
+    assert (done["grade"], done["review_pdf"]) == ("B", str(work / "c.pdf"))
+    books.act("settle", {"name": "c.pdf"})
+    assert books.jobs[-1]["args"] == ["settle", str(work / "c.pdf")]
+    books.jobs[-1]["state"] = "done"
+    assert books.act("review", {"name": "c.pdf"})["url"].startswith("http://127.0.0.1")
+    assert books.act("reveal", {"path": done["report"]}) == {"shown": done["report"]}
+    assert shown == [["open", done["report"]]]
+
+    books.act("rebuild", {"name": "c.pdf"})  # back in the inbox, built as final
+    assert (root / inbox.INBOX / "c.pdf").exists()
+    assert books.jobs[-1]["args"] == ["process", str(root / inbox.INBOX / "c.pdf"), "--finish"]
+    assert books.side is None  # its review page is closed first
+
+
 def test_old_books_without_blocks_say_how_to_summarise(books):
-    with pytest.raises(PdfWorkerError, match="press Reopen, then Prepare"):
+    with pytest.raises(PdfWorkerError, match="press Rebuild first"):
         books.outline("c.pdf")  # finished, no work folder blocks
 
 

@@ -1027,8 +1027,9 @@ def _add_process_command(subparsers: argparse._SubParsersAction) -> None:
     parser.add_argument(
         "--finish",
         action="store_true",
-        help="Rebuild a book whose drafts are out as final now, without waiting for review "
-        "decisions (open rows are left undecided). A book without drafts is run as usual.",
+        help="Build the book as final now, even with words left to review (open rows are "
+        "left undecided): a book whose drafts are out without waiting for review decisions, "
+        "or a reopened finished book rebuilt with the decisions made since.",
     )
     parser.add_argument(
         "--clean",

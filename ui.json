@@ -7,7 +7,8 @@
     "steps": [
       "Inbox: tick books, pick formats, press 'Prepare selected' (OCR + a draft; one book at a time).",
       "Drafts: check only what is flagged (AI fix words, Check words, Teach layout), then Finish.",
-      "Done: each book's files are in its own folder (file_outbox/<book>/): open it, Summarise (outline, depth, live cost check), Send to Kindle or Reopen."
+      "Done: words left to check (optional) can still be checked (AI fix words, Check words), then Rebuild uses your decisions.",
+      "Each book's files are in its own folder (file_outbox/<book>/): open it, Summarise (outline, depth, live cost check), Send to Kindle or Reopen."
     ],
     "show": []
   },
