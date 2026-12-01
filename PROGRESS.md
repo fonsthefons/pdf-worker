@@ -9,6 +9,9 @@ name doctrinal divisions, rejected views / objections never the author's, exact 
 last. `PROMPT_VERSION` 2 → 3. Measured A/B with the CLI on Apuntes `I. > 1.`: both 32%, v3
 better at attribution (docs/results.md, round 6). Files: summarize.py, cli.py (help),
 tests/test_summarize.py.
+Follow-up (`fix/summary-quote-language`): on Ratzinger in English, v3 answered in Spanish in 3 of
+8 sections; "Write the summary in {language}." after the text (`LAST`) fixed it (0 of 8, quotes
+translated, length on target). docs/results.md round 6 follow-up.
 
 ## Books page (2026-12-01, branch `feature/books-page`)
 One "Books" card opens `pdf-worker books`: Inbox → Drafts → Done, jobs queued one at a time.
