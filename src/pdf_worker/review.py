@@ -21,10 +21,11 @@ import time
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import asdict
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import HTTPServer
 from pathlib import Path
 
 import pymupdf
+from toolbox.panel import http
 from toolbox.text import check
 
 from pdf_worker import paddle_ocr
@@ -323,38 +324,22 @@ def merge(fixes_path: Path, decisions_tsv: str, backup_folder: Path) -> Counter:
     return counts
 
 
-def serve(page: str, on_decisions: Callable[[str], str], port: int = PORT) -> ThreadingHTTPServer:
+def serve(page: str, on_decisions: Callable[[str], str], port: int = PORT) -> HTTPServer:
     """A server on 127.0.0.1 for the page; a POST of decisions.tsv calls ``on_decisions``
     with its text and sends back what it returns. Call ``serve_forever()`` on it."""
+    text = "text/plain; charset=utf-8"
 
-    class Handler(BaseHTTPRequestHandler):
-        def do_GET(self):
-            if self.path not in ("/", "/review.html"):
-                self.send_error(404)
-                return
-            self._reply(page, "text/html; charset=utf-8")
+    def show(req):
+        req.reply(page.encode("utf-8"), "text/html; charset=utf-8")
 
-        def do_POST(self):
-            size = int(self.headers.get("Content-Length") or 0)
-            if self.path != "/decisions.tsv" or not 0 < size < 10_000_000:
-                self.send_error(400)
-                return
-            try:
-                message = on_decisions(self.rfile.read(size).decode("utf-8"))
-            except (OSError, UnicodeDecodeError) as exc:
-                self.send_error(500, str(exc))
-                return
-            self._reply(message, "text/plain; charset=utf-8")
+    def decisions(req):
+        size = int(req.headers.get("Content-Length") or 0)
+        if not 0 < size < 10_000_000:
+            return req.send_error(400)
+        try:
+            message = on_decisions(req.rfile.read(size).decode("utf-8"))
+        except (OSError, UnicodeDecodeError) as exc:
+            return req.send_error(500, str(exc))
+        req.reply(message.encode("utf-8"), text)
 
-        def _reply(self, text: str, kind: str):
-            body = text.encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", kind)
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-
-        def log_message(self, *args):
-            pass
-
-    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    return http.serve({"GET /": show, "GET /review.html": show, "POST /decisions.tsv": decisions}, port)
