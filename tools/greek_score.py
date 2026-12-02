@@ -25,6 +25,7 @@ TRUTH = ROOT / "test_pdfs" / "greek_truth.json"
 _MARKS_RE = re.compile(r"[*\\]")
 
 
+# Not toolbox.text.normalize: Greek keeps its accents (NFC); only spacing is unified.
 def _norm(text: str) -> str:
     return " ".join(unicodedata.normalize("NFC", text).split())
 

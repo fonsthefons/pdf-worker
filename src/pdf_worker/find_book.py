@@ -167,6 +167,7 @@ class QualityCheck:
     steps: list[NextStep]
 
 
+# Not toolbox.text.normalize: this maps a language name to its code, not text to a comparison key.
 def normalize_language(value: str | None) -> str | None:
     value = (value or "").strip().lower()
     for code, names in _LANGUAGES.items():
@@ -175,6 +176,7 @@ def normalize_language(value: str | None) -> str | None:
     return value[:2] if len(value) == 2 else None
 
 
+# Not toolbox.text.normalize: this keeps ISBN digits (and X) only.
 def normalize_isbn(value: str) -> str:
     return re.sub(r"[^0-9Xx]", "", value).upper()
 
