@@ -5,7 +5,6 @@ page as a side child (one at a time). Requests name books, never paths: every na
 looked up in ``inbox.books``."""
 
 import contextlib
-import json
 import os
 import re
 import signal
@@ -14,11 +13,11 @@ import sys
 import threading
 from collections import deque
 from collections.abc import Callable
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import HTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs
 
 import ai_client
+from toolbox.panel import http
 
 from pdf_worker import convert, inbox
 from pdf_worker import summarize as summ
@@ -29,6 +28,18 @@ TAIL = 40  # output lines kept per child
 KINDLE = ".kindle.epub"  # Send to Kindle's output in the book's file_outbox folder
 _URL_RE = re.compile(r"http://127\.0\.0\.1:\d+/")
 SIDE = ("review", "mark")  # Check words / Teach layout: a page of their own, not queued
+ACTIONS = (
+    "estimate",
+    "summarise",
+    "prepare",
+    "finish",
+    "settle",
+    "rebuild",
+    "kindle",
+    "reopen",
+    "reveal",
+    *SIDE,
+)
 
 
 class Child:
@@ -395,67 +406,39 @@ def _public(job: dict) -> dict:
     return {"action": job["action"], "name": job["name"], "state": job["state"]}
 
 
-def serve(books: Books, port: int = 0) -> ThreadingHTTPServer:
+def serve(books: Books, port: int = 0) -> HTTPServer:
     """A server on 127.0.0.1 (``port`` 0: a free one) for the Books page. Call
     ``serve_forever()`` on it."""
     page = PAGE.read_bytes()
 
-    class Handler(BaseHTTPRequestHandler):
-        def do_GET(self):
-            path, _, query = self.path.partition("?")
-            if path in ("/", "/index.html"):
-                self._reply(page, "text/html; charset=utf-8")
-            elif path == "/books.json":
-                self._json(books.books())
-            elif path == "/jobs.json":
-                self._json(books.jobs_json())
-            elif path == "/outline.json":
-                try:
-                    self._json(books.outline(parse_qs(query).get("name", [""])[0]))
-                except PdfWorkerError as exc:
-                    self._json({"error": str(exc)}, 400)
-            else:
-                self.send_error(404)
+    def show(req):
+        req.reply(page, "text/html; charset=utf-8")
 
-        def do_POST(self):
-            # A web page in another tab could POST here: only our own page may.
-            hosts = {
-                f"127.0.0.1:{self.server.server_address[1]}",
-                f"localhost:{self.server.server_address[1]}",
-            }
-            origin = self.headers.get("Origin")
-            if self.headers.get("Host") not in hosts or (
-                origin is not None and origin not in {f"http://{h}" for h in hosts}
-            ):
-                self.send_error(403)
-                return
-            size = int(self.headers.get("Content-Length") or 0)
-            if not 0 < size < 1_000_000:
-                self.send_error(400)
-                return
+    def outline(req):
+        req.json(books.outline(req.query.get("name", [""])[0]))
+
+    def post(action):
+        def run(req):
+            req.json(books.act(action, req.read_json()))
+
+        return run
+
+    def guarded(route):  # a refused request is a 400, a failed file or process a 500
+        def run(req):
             try:
-                data = json.loads(self.rfile.read(size).decode("utf-8"))
-                if not isinstance(data, dict):
-                    raise ValueError("not a JSON object")
-                self._json(books.act(self.path.strip("/"), data))
-            except (ValueError, PdfWorkerError) as exc:  # JSONDecodeError is a ValueError
-                self._json({"error": str(exc)}, 400)
+                route(req)
+            except PdfWorkerError as exc:
+                req.json({"error": str(exc)}, 400)
             except OSError as exc:
-                self._json({"error": str(exc)}, 500)
+                req.json({"error": str(exc)}, 500)
 
-        def _json(self, data, status: int = 200):
-            body = json.dumps(data, ensure_ascii=False).encode("utf-8")
-            self._reply(body, "application/json", status)
+        return run
 
-        def _reply(self, body: bytes, kind: str, status: int = 200):
-            self.send_response(status)
-            self.send_header("Content-Type", kind)
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(body)
-
-        def log_message(self, *args):
-            pass
-
-    return ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    routes = {
+        "GET /": show,
+        "GET /index.html": show,
+        "GET /books.json": lambda req: req.json(books.books()),
+        "GET /jobs.json": lambda req: req.json(books.jobs_json()),
+        "GET /outline.json": outline,
+    } | {f"POST /{action}": post(action) for action in ACTIONS}
+    return http.serve({key: guarded(route) for key, route in routes.items()}, port)

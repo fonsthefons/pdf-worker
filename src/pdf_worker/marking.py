@@ -1,5 +1,5 @@
 """The marking page (``pdf-worker mark``): a local web page where a person marks a book's
-lines (``pdf_worker.marks``), served with the standard library only.
+lines (``pdf_worker.marks``), served by toolbox.panel.http.
 
 The page shows the lines the pipeline sees: ``page_lines`` after ``convert_pdf``'s
 preparation for a text layer, or, for a scan built from PaddleOCR-VL's rows (cached rows
@@ -10,15 +10,15 @@ The kinds view (``/labels/N.json``, ``/doubtful.json``) shows each line's kind b
 book's style sheet (``pdf_worker.style_sheet``), matched again after every save.
 """
 
-import json
 import re
+import threading
 from dataclasses import asdict, replace
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import HTTPServer
 from pathlib import Path
 from typing import NamedTuple
-from urllib.parse import parse_qs, urlsplit
 
 import pymupdf
+from toolbox.panel import http
 
 from pdf_worker import bilingual, font_sizes, glued_refs, marks, style_sheet
 from pdf_worker.document import TEXT_FLAGS
@@ -27,7 +27,6 @@ from pdf_worker.paddle_ocr import cached_rows, clean_text
 
 PAGE_HTML = Path(__file__).with_name("marking.html")
 DPI = 150
-_PAGE_RE = re.compile(r"^/(page|labels)/(\d+)\.(png|json)$")
 
 
 class ViewLine(NamedTuple):
@@ -217,69 +216,43 @@ def paddle_view(page: pymupdf.Page, row: dict | None):
 
 def serve(book: Book, port: int = 0) -> HTTPServer:
     """A server on 127.0.0.1 (``port`` 0: a free one) for ``book``'s marking page. Call
-    ``serve_forever()`` on it. One request at a time: the PDF is not shared between
-    threads."""
+    ``serve_forever()`` on it. Requests run in threads, but one at a time (a lock): the
+    PDF and the marks are not shared between threads."""
     page_html = PAGE_HTML.read_bytes()
+    lock = threading.Lock()
 
-    class Handler(BaseHTTPRequestHandler):
-        def do_GET(self):
-            path = self.path.split("?")[0]
-            if path in ("/", "/index.html"):
-                self._reply(page_html, "text/html; charset=utf-8")
-            elif path == "/book.json":
-                self._json(book.summary())
-            elif path == "/marks.json":
-                self._json(marks.to_dict(book.marks))
-            elif path == "/stale.json":
-                self._json(book.stale())
-            elif path == "/check.json":
-                self._json(book.missing())
-            elif path == "/doubtful.json":
-                after = parse_qs(urlsplit(self.path).query).get("after", ["0"])[0]
-                after = int(after) if after.isdigit() else 0
-                self._json({"page": book.classified().next_doubtful(after)})
-            elif (match := _PAGE_RE.match(path)) and 1 <= int(match[2]) <= book.info.pages:
-                number = int(match[2])
-                if match[1] == "labels" and match[3] == "json":
-                    self._json(book.labels(number))
-                elif match[1] == "labels":
-                    self.send_error(404)
-                elif match[3] == "png":
-                    self._reply(book.png(number), "image/png")
-                else:
-                    self._json(book.view(number))
-            else:
-                self.send_error(404)
+    def locked(route):
+        def run(req):
+            with lock:
+                route(req)
 
-        def do_POST(self):
-            size = int(self.headers.get("Content-Length") or 0)
-            if self.path != "/marks.json" or not 0 < size < 50_000_000:
-                self.send_error(400)
-                return
-            try:
-                book.save(json.loads(self.rfile.read(size).decode("utf-8")))
-            except (ValueError, marks.MarksError) as exc:  # JSONDecodeError is a ValueError
-                self._json({"error": str(exc)}, 400)
-                return
-            except OSError as exc:
-                self._json({"error": f"Not saved: {exc}"}, 500)
-                return
-            self._json({"saved": str(book.path), "stale": book.stale()})
+        return run
 
-        def _json(self, data, status: int = 200):
-            self._reply(
-                json.dumps(data, ensure_ascii=False).encode("utf-8"), "application/json", status
-            )
+    def doubtful(req):
+        after = req.query.get("after", ["0"])[0]
+        req.json({"page": book.classified().next_doubtful(int(after) if after.isdigit() else 0)})
 
-        def _reply(self, body: bytes, kind: str, status: int = 200):
-            self.send_response(status)
-            self.send_header("Content-Type", kind)
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(body)
+    def save(req):
+        try:
+            book.save(req.read_json())
+        except marks.MarksError as exc:  # a ValueError (bad JSON, not an object) is a 400 too
+            return req.json({"error": str(exc)}, 400)
+        except OSError as exc:
+            return req.json({"error": f"Not saved: {exc}"}, 500)
+        req.json({"saved": str(book.path), "stale": book.stale()})
 
-        def log_message(self, *args):
-            pass
-
-    return HTTPServer(("127.0.0.1", port), Handler)
+    routes = {
+        "GET /": lambda req: req.reply(page_html, "text/html; charset=utf-8"),
+        "GET /book.json": lambda req: req.json(book.summary()),
+        "GET /marks.json": lambda req: req.json(marks.to_dict(book.marks)),
+        "GET /stale.json": lambda req: req.json(book.stale()),
+        "GET /check.json": lambda req: req.json(book.missing()),
+        "GET /doubtful.json": doubtful,
+        "POST /marks.json": save,
+    }
+    routes["GET /index.html"] = routes["GET /"]
+    for n in range(1, book.info.pages + 1):
+        routes[f"GET /page/{n}.json"] = lambda req, n=n: req.json(book.view(n))
+        routes[f"GET /page/{n}.png"] = lambda req, n=n: req.reply(book.png(n), "image/png")
+        routes[f"GET /labels/{n}.json"] = lambda req, n=n: req.json(book.labels(n))
+    return http.serve({key: locked(route) for key, route in routes.items()}, port)

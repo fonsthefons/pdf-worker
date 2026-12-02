@@ -153,7 +153,7 @@ def test_a_skewed_shape_takes_a_slanted_line_and_leaves_its_neighbours(tmp_path)
 def _call(url, data=None):
     body = json.dumps(data).encode() if data is not None else None
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, body), timeout=10) as reply:
+        with urllib.request.urlopen(urllib.request.Request(url, body, {"Origin": url.rsplit("/", url.count("/") - 2)[0]}), timeout=10) as reply:
             return reply.status, reply.read()
     except urllib.error.HTTPError as exc:
         return exc.code, exc.read()

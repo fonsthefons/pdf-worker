@@ -171,8 +171,8 @@ def test_posts_from_other_origins_and_bad_formats_are_refused(books):
         ok = b'{"names": ["a.pdf"], "formats": [%s]}'
         assert post(ok % b'"epub"', Origin="http://evil.example") == 403
         assert post(ok % b'"epub"', Host="evil.example") == 403
-        assert post(ok % b'["epub"]', Origin=f"http://localhost:{port}") == 400
-        assert post(ok % b"{}") == 400
+        assert post(ok % b'["epub"]', Origin=f"http://127.0.0.1:{port}") == 400
+        assert post(ok % b"{}", Origin=f"http://127.0.0.1:{port}") == 400
         assert not books.jobs
     finally:
         server.shutdown()
@@ -191,7 +191,9 @@ def test_server_serves_the_page_and_the_lists(books):
         assert [b["name"] for b in listed["new"]] == ["a.pdf", "b.pdf"]
         assert [b["name"] for b in listed["drafts"]] == ["d.pdf"]
         assert [b["name"] for b in listed["done"]] == ["c.pdf"]
-        post = urllib.request.Request(base + "/finish", data=b'{"name": "x.pdf"}')
+        post = urllib.request.Request(
+            base + "/finish", data=b'{"name": "x.pdf"}', headers={"Origin": base}
+        )
         with pytest.raises(urllib.error.HTTPError) as refused:
             urllib.request.urlopen(post)
         assert refused.value.code == 400
