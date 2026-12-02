@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from control_panel.__main__ import main
+from toolbox.panel.__main__ import main
 
 UI_JSON = Path(__file__).resolve().parents[1] / "ui.json"
 

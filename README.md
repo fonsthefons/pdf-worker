@@ -32,7 +32,7 @@ then follows them.
 ## Browser page
 
 `./ui.sh` opens the main commands as task cards in a browser page (Books, summarise pasted text,
-find a book). It uses the sibling repo `../control-panel`, which `./install.sh`
+find a book). It uses the sibling repo `../toolbox`, which `./install.sh`
 clones; the tasks are in `ui.json`, and `tests/test_ui_tasks.py` keeps them in step with the CLI.
 
 The **Books** card opens `pdf-worker books`, one local page with three lists:

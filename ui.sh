@@ -1,4 +1,3 @@
 #!/usr/bin/env bash
-# The same commands as help.sh, as task cards in a browser page (control-panel).
-cd "$(dirname "$0")"
-exec .venv/bin/python -m control_panel pdf_worker.cli:build_parser --cmd .venv/bin/pdf-worker --tasks ui.json "$@"
+# The task page for this repo (toolbox.panel, from ../toolbox).
+exec "$(dirname "$0")/../toolbox/scripts/ui.sh" "$(dirname "$0")" pdf_worker.cli:build_parser --cmd .venv/bin/pdf-worker "$@"
