@@ -854,6 +854,7 @@ _LANG_WORDS = {
 
 def _guess_language(text: str) -> str:
     """The language whose common words the text uses most."""
+    # not toolbox guess_language: no "en" fallback threshold, and tuned for short paragraphs.
     # shortcut: common-word counts, fine for prose of a paragraph or more; --lang overrides it.
     counts = dict.fromkeys(_LANG_WORDS, 0)
     for word in re.findall(r"\w+", text[:20_000].casefold()):

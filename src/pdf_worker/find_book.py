@@ -35,6 +35,7 @@ from difflib import SequenceMatcher
 from pathlib import Path
 
 import pymupdf
+from toolbox.core.download import fetch
 
 from pdf_worker.document import open_pdf
 from pdf_worker.ebook_to_pdf import quiet_mupdf
@@ -187,8 +188,7 @@ def _request(url: str, accept: str = "") -> urllib.request.Request:
 
 
 def _get(url: str, timeout: float = 30, accept: str = "") -> bytes:
-    with urllib.request.urlopen(_request(url, accept), timeout=timeout) as response:
-        return response.read()
+    return fetch(url, timeout=timeout, headers=_request(url, accept).headers)
 
 
 def _json(url: str, timeout: float = 30):
@@ -1034,6 +1034,7 @@ def download(candidate: Candidate, folder: Path) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(dir=folder, prefix=".find-book.", suffix=".tmp")
     try:
+        # not toolbox download(): the file's format is sniffed from the first bytes while streaming.
         # Wikisource builds its EPUB on request: long books take minutes.
         with (
             os.fdopen(fd, "wb") as out,
