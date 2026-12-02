@@ -44,11 +44,12 @@ import zipfile
 from bisect import bisect_left
 from collections import Counter
 from dataclasses import dataclass, field
-from difflib import SequenceMatcher
 from html.parser import HTMLParser
 from itertools import combinations
 from pathlib import Path
 from xml.etree import ElementTree
+
+from toolbox.text.align import pairs
 
 from regression import _blocks, _write_atomic
 
@@ -344,11 +345,6 @@ def _trim(anchors: list[tuple[int, int]]) -> list[tuple[int, int]]:
     return anchors[lo:hi] if lo < hi else anchors
 
 
-def _difflib(a, b, oa, ob, out):
-    for m in SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks():
-        out.extend((oa + m.a + k, ob + m.b + k) for k in range(m.size))
-
-
 def _align(a, b, oa, ob, out, top=False) -> tuple[int, int, int, int] | None:
     """Matched (index in a + oa, index in b + ob) pairs into ``out``. At the top, words
     before the first anchor and after the last stay unmatched, and the span between
@@ -358,7 +354,7 @@ def _align(a, b, oa, ob, out, top=False) -> tuple[int, int, int, int] | None:
         anchors = _trim(anchors)
     if not anchors:
         if not top and len(a) * len(b) <= GAP_LIMIT:
-            _difflib(a, b, oa, ob, out)
+            out.extend(pairs(a, b, oa, ob))
         return None
     return _walk(a, b, anchors, oa, ob, out, top)
 
@@ -388,7 +384,7 @@ def _gap(a, b, oa, ob, out):
     if not a or not b:
         return
     if len(a) * len(b) <= GAP_LIMIT:
-        _difflib(a, b, oa, ob, out)
+        out.extend(pairs(a, b, oa, ob))
     else:
         _align(a, b, oa, ob, out)
 
