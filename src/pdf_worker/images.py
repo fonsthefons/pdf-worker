@@ -13,6 +13,7 @@ the picture, and gives small JPEGs. One page is handled at a time.
 from dataclasses import dataclass
 
 import pymupdf
+from toolbox.image.scan import blank_edges, ink_columns
 
 from pdf_worker.layout import Line
 
@@ -31,10 +32,6 @@ _INK_CONTRAST = 55  # grey levels below the paper that count as ink
 _MIN_INK_SHARE = 0.03  # share of a row's pixels that must be dark
 _MIN_BAND_SHARE = 0.12  # share of the page height
 _MIN_WIDTH_SHARE = 0.25  # share of the page width
-# A column (row) in the outer tenth of the page that is dark over 30% of it is a scan
-# edge (the book's edge, or the gutter's shadow, often covers only part of the page).
-_EDGE_SHARE = 0.3
-_EDGE_ZONE = 0.1
 _MAX_GAP_ROWS = 3
 # Text lines at least this long count as text; shorter ones may be labels in a picture.
 _TEXT_LINE_CHARS = 12
@@ -140,7 +137,7 @@ def _illustrations_in_scan(page: pymupdf.Page, lines: list[Line]) -> list[pymupd
             max(0, int(line.bbox[1] * scale) - 1), min(height, int(line.bbox[3] * scale) + 2)
         ):
             pixels[row * width + x0 : row * width + x1] = blank[: x1 - x0]
-    _blank_scan_edges(pixels, width, height, dark)
+    blank_edges(pixels, width, height, dark)
     samples = bytes(pixels)
     min_ink = max(1, int(width * _MIN_INK_SHARE))
     inked = [
@@ -151,35 +148,13 @@ def _illustrations_in_scan(page: pymupdf.Page, lines: list[Line]) -> list[pymupd
     for start, end in _runs(inked):
         if end - start < height * _MIN_BAND_SHARE:
             continue
-        left, right = _ink_columns(samples, width, start, end, dark)
+        left, right = ink_columns(samples, width, start, end, dark)
         if right - left < width * _MIN_WIDTH_SHARE:
             continue
         rects.append(
             pymupdf.Rect(left / scale, start / scale, right / scale, end / scale) & page.rect
         )
     return rects
-
-
-def _blank_scan_edges(pixels: bytearray, width: int, height: int, dark: int) -> None:
-    """Blank columns and rows near the page's edges that are dark across most of it: the
-    black edges a scanner leaves beside the paper. A picture's frame only spans the
-    picture, and a wide picture sits inside the margins."""
-    columns = [0] * width
-    rows = [0] * height
-    for row in range(height):
-        offset = row * width
-        for column in range(width):
-            if pixels[offset + column] < dark:
-                columns[column] += 1
-                rows[row] += 1
-    near_x, near_y = int(width * _EDGE_ZONE), int(height * _EDGE_ZONE)
-    for column, count in enumerate(columns):
-        if count >= _EDGE_SHARE * height and not near_x <= column < width - near_x:
-            for row in range(height):
-                pixels[row * width + column] = 255
-    for row, count in enumerate(rows):
-        if count >= _EDGE_SHARE * width and not near_y <= row < height - near_y:
-            pixels[row * width : (row + 1) * width] = bytes([255]) * width
 
 
 def _runs(flags: list[bool]) -> list[tuple[int, int]]:
@@ -200,16 +175,3 @@ def _runs(flags: list[bool]) -> list[tuple[int, int]]:
     if start is not None:
         runs.append((start, len(flags) - gap))
     return runs
-
-
-def _ink_columns(samples: bytes, width: int, start: int, end: int, dark: int) -> tuple[int, int]:
-    """Left and right edges of the ink between rows ``start`` and ``end``."""
-    counts = [0] * width
-    for row in range(start, end):
-        offset = row * width
-        for column in range(width):
-            if samples[offset + column] < dark:
-                counts[column] += 1
-    threshold = max(1, (end - start) // 10)
-    columns = [c for c, n in enumerate(counts) if n >= threshold]
-    return (columns[0], columns[-1] + 1) if columns else (0, 0)

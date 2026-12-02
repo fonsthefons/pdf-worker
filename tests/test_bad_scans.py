@@ -147,7 +147,7 @@ def test_margin_marks_glued_onto_a_line_become_margin_references():
 
 
 def test_scanner_edges_are_not_pictures():
-    from pdf_worker.images import _blank_scan_edges
+    from toolbox.image.scan import blank_edges as _blank_scan_edges
 
     width, height = 40, 50
     pixels = bytearray([255]) * (width * height)
