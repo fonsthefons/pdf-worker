@@ -1,7 +1,7 @@
 import os
 
 import pytest
-from ai_client import check
+from toolbox.text import check
 
 from pdf_worker import convert as conversion
 from pdf_worker.cli import main

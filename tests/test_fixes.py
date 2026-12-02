@@ -265,7 +265,7 @@ def test_unsure_greek_gets_a_row_with_the_other_reading():
 
 
 def test_split_and_learned_words_are_fixed_without_review(tmp_path):
-    from ai_client import check
+    from toolbox.text import check
 
     check.record(check.Flag("spelling", 0, 8, "albedrio", "albedrío", "", ""), True, "book", "es")
     text = "la inmor-talidad del libre albedrio."
@@ -294,7 +294,7 @@ def test_split_and_learned_words_are_fixed_without_review(tmp_path):
 
 
 def test_sentence_check_settles_spelling_flags(monkeypatch):
-    from ai_client import check
+    from toolbox.text import check
 
     calls = []
 
@@ -324,7 +324,7 @@ def test_sentence_check_settles_spelling_flags(monkeypatch):
 
 def _fake_settle(monkeypatch, calls):
     """A word after "bien" is kept, after "mal" corrected to "pudiéramos", else open."""
-    from ai_client import check
+    from toolbox.text import check
 
     def settle(text, flags, language):
         calls.append([f.find for f in flags])
@@ -401,7 +401,7 @@ def test_sentence_check_occurrences_that_disagree_stay_open(monkeypatch):
 
 
 def test_no_sentence_check_unless_asked(monkeypatch):
-    from ai_client import check
+    from toolbox.text import check
 
     def settle(*args, **kwargs):
         raise AssertionError("no model call without the flag")
@@ -412,7 +412,7 @@ def test_no_sentence_check_unless_asked(monkeypatch):
 
 
 def test_decided_word_rows_are_recorded_once():
-    from ai_client import check
+    from toolbox.text import check
 
     fixes = [
         Fix("1", "1", "spelling", "becho", "×2 un becho", "replace", "hecho"),

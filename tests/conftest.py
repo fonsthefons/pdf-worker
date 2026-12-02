@@ -23,7 +23,7 @@ def _tesseract_cache_per_test(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
 @pytest.fixture(autouse=True)
 def _decisions_per_test(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # Tests start with no word decisions and never write ai-client's own file.
-    from ai_client import check
+    from toolbox.text import check
 
     monkeypatch.setattr(check.config, "DECISIONS_FILE", tmp_path / "decisions.tsv")
 

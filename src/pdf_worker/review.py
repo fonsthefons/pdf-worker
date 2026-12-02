@@ -25,7 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pymupdf
-from ai_client import check
+from toolbox.text import check
 
 from pdf_worker import paddle_ocr
 from pdf_worker.errors import PdfWorkerError
