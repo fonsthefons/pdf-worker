@@ -21,9 +21,7 @@ AI=../ai-client
 TB=../toolbox
 [ -d "$TB" ] || try "clone toolbox" git clone git@github.com:fonsthefons/toolbox.git "$TB"
 
-# 1b. control-panel: the sibling repo behind ./ui.sh (tasks as a browser page)
-CP=../control-panel
-[ -d "$CP" ] || try "clone control-panel" git clone git@github.com:fonsthefons/control-panel.git "$CP"
+# 1b. ./ui.sh (tasks as a browser page) runs toolbox.panel from ../toolbox (installed above)
 
 # 2. Tools: Tesseract (OCR), Pandoc (Word and PDF export), epubcheck (one test)
 for pair in tesseract:tesseract pandoc:pandoc epubcheck:epubcheck; do
@@ -35,7 +33,7 @@ done
 # 3. .venv (Homebrew's python3: macOS's own is 3.9, pyproject needs 3.11+)
 [ -x .venv/bin/python ] || try ".venv" python3 -m venv .venv
 # [paddle] is only pymupdf-fonts (small); the tests need it too
-try "pip: ai-client + toolbox + control-panel + pdf-worker[dev,ocr,paddle]" .venv/bin/python -m pip install -q -e "$AI" -e "$TB" -e "$CP" -e '.[dev,ocr,paddle]'
+try "pip: ai-client + toolbox + pdf-worker[dev,ocr,paddle]" .venv/bin/python -m pip install -q -e "$AI" -e "$TB" -e '.[dev,ocr,paddle]'
 
 # 4. Folders for `pdf-worker process`, and scratch/ (tests put tmp_path in scratch/pytest); all gitignored
 mkdir -p file_conversion/file_inbox file_conversion/file_outbox file_conversion/file_work scratch/tmp
