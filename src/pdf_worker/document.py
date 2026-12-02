@@ -5,12 +5,9 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pymupdf
+from toolbox.pdf.text import TEXT_FLAGS  # noqa: F401 (re-exported)
 
 from pdf_worker.errors import PdfOpenError
-
-# Text-only extraction (never decode images: scanned books would bloat memory), with
-# typeset ligatures split back into letters ("ﬁgura" -> "figura") for the dictionaries.
-TEXT_FLAGS = pymupdf.TEXTFLAGS_TEXT & ~pymupdf.TEXT_PRESERVE_LIGATURES
 
 
 @contextmanager

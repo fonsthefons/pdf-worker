@@ -7,14 +7,13 @@ stage works page by page.
 """
 
 import os
-import re
 import tempfile
-from collections import Counter
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import pymupdf
+from toolbox.text.language import guess_language, stopword_scores  # noqa: F401 (re-exported)
 
 from pdf_worker import (
     bilingual,
@@ -69,19 +68,6 @@ FORMATS = {
 # Where a reflowed PDF sets its footnotes; "none" leaves notes out of every format.
 NOTE_PLACES = ("page", "end", "none")
 
-# Very common short words per language, for a cheap language guess.
-_STOPWORDS = {
-    "en": "the of and to in is that it for as with was on be by this are not",
-    "es": "de la que el en los se del las por un con una para es al lo como más",
-    "fr": "de la le les et des en du un une est que pour dans qui pas sur au",
-    "de": "der die und den das ist des nicht ein eine zu mit von sich auf für",
-    "it": "di il che la per un del non della le una sono con gli si è nel",
-    "pt": "de que não do da em um para com uma os no se na por mais as dos",
-    "la": "et in est non ad cum sed quod ut qui quae etiam enim esse sunt atque",
-}
-_WORD_RE = re.compile(r"[^\W\d_]+", re.UNICODE)
-
-
 class UnsupportedFormatError(PdfWorkerError):
     """The requested output format is not supported."""
 
@@ -97,22 +83,6 @@ class ConvertReport:
     new_fixes: dict[str, int] = field(default_factory=dict)  # rows added, per kind
     facing_pages: int = 0  # left out: the original of a bilingual edition
     reread_words: int = 0  # garbled words read again (Greek), see pdf_worker.bilingual
-
-
-def stopword_scores(text: str) -> dict[str, int]:
-    """Stopword hits per ISO 639-1 language, e.g. ``{"en": 0, "es": 4, ...}``."""
-    words = Counter(word.lower() for word in _WORD_RE.findall(text))
-    return {
-        language: sum(words[word] for word in stopwords.split())
-        for language, stopwords in _STOPWORDS.items()
-    }
-
-
-def guess_language(text: str) -> str:
-    """Best-guess ISO 639-1 code from stopword frequencies; ``en`` if unsure."""
-    scores = stopword_scores(text)
-    best = max(scores, key=scores.get)
-    return best if scores[best] >= 5 else "en"
 
 
 def default_output_path(pdf_path: str | Path, fmt: str) -> Path:
