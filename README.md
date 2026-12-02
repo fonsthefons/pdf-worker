@@ -187,8 +187,8 @@ described in detail under [Features](#features).
     docx → book.docx         via Pandoc, real Word footnotes
     md   → book.md (+ book_images/)  ·  html → book.html  ·  txt → book.clean.txt
                                          ▼
-  CHECK the body text's words (es/en, OCR'd or born-digital) with ai-client's check
-    (ai_client.check: Hunspell + Wikipedia counts + your decisions in ai-client/data/):
+  CHECK the body text's words (es/en, OCR'd or born-digital) with toolbox's check
+    (toolbox.text.check: Hunspell + Wikipedia counts + your decisions in toolbox/toolbox/data/):
     split words and learned corrections → applied, listed as "auto" replace rows
   FLAG what looks wrong → new rows appended to book.fixes.tsv (empty action):
     spelling (accent · swap b/h c/e · seen · ocr1 · near · name · unknown)
