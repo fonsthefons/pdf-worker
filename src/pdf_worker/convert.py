@@ -68,6 +68,7 @@ FORMATS = {
 # Where a reflowed PDF sets its footnotes; "none" leaves notes out of every format.
 NOTE_PLACES = ("page", "end", "none")
 
+
 class UnsupportedFormatError(PdfWorkerError):
     """The requested output format is not supported."""
 
@@ -363,7 +364,13 @@ def _reread_words(
     on_line: Callable[[int, int], None] | None,
 ) -> tuple[int, list[tuple[int, str, str, str]]]:
     """Garbled words read again (``bilingual.mark_words``), when Tesseract has the models."""
-    from pdf_worker.ocr import GREEK_LANGUAGE, TESSERACT_CODES, available_languages, tesseract_path
+    from pdf_worker.ocr import (
+        GREEK_LANGUAGE,
+        TESSERACT_CODES,
+        OcrError,
+        available_languages,
+        tesseract_path,
+    )
 
     code = TESSERACT_CODES.get(language)
     try:
@@ -373,7 +380,7 @@ def _reread_words(
         return bilingual.mark_words(
             doc, tesseract_path(), language, facing, on_line=on_line, greek=greek
         )
-    except PdfWorkerError:  # no Tesseract
+    except OcrError:  # no Tesseract
         return 0, []
 
 

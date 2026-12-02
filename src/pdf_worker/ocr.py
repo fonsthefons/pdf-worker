@@ -10,7 +10,6 @@ See ``docs/ocr-plan.md`` for why Tesseract/OCRmyPDF was chosen.
 import logging
 import os
 import re
-import shutil
 import subprocess
 import tempfile
 from collections.abc import Iterator, Sequence
@@ -19,17 +18,24 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import pymupdf
+from toolbox.ocr import pdf as toolbox_pdf
+from toolbox.ocr.tesseract import (  # noqa: F401  (re-exported: other modules import them from here)
+    INSTALL_HINT,
+    OcrEngineMissingError,
+    OcrError,
+    OcrLanguageMissingError,
+    available_languages,
+)
+from toolbox.ocr.tesseract import path as tesseract_path
 
 from pdf_worker.convert import guess_language
 from pdf_worker.document import open_pdf
-from pdf_worker.errors import PdfOpenError, PdfWorkerError
 
 # skip: OCR only pages without text. redo: replace an existing OCR layer (keeps real
 # digital text). force: rasterize every page and OCR it (loses digital text).
-MODES = ("skip", "redo", "force")
+MODES = toolbox_pdf.MODES
 ENGINES = ("tesseract", "paddle")
 DEFAULT_LANGUAGE = "eng"
-INSTALL_HINT = "install it with: brew install tesseract tesseract-lang"
 # OCRmyPDF plugins (by module name): restore Latin macrons; erase hand-drawn underlines.
 LATIN_PLUGIN = "pdf_worker.ocr_latin_plugin"
 UNDERLINE_PLUGIN = "pdf_worker.ocr_underline_plugin"
@@ -75,18 +81,6 @@ _MIN_GREEK_LETTERS = 20
 log = logging.getLogger(__name__)
 
 
-class OcrError(PdfWorkerError):
-    """OCR failed."""
-
-
-class OcrEngineMissingError(OcrError):
-    """Tesseract or OCRmyPDF is not installed."""
-
-
-class OcrLanguageMissingError(OcrError):
-    """A requested Tesseract language model is not installed."""
-
-
 @dataclass
 class OcrReport:
     output_path: Path
@@ -100,22 +94,6 @@ class OcrReport:
     empty_pages_after: list[int] = field(default_factory=list)
     pages: list[int] = field(default_factory=list)  # OCR was limited to these (1-based)
     underlines_erased: bool = False  # hand-drawn underlines were erased before OCR
-
-
-def tesseract_path() -> str:
-    path = shutil.which("tesseract") or shutil.which("/opt/homebrew/bin/tesseract")
-    if not path:
-        raise OcrEngineMissingError(f"Tesseract is not installed; {INSTALL_HINT}")
-    return path
-
-
-def available_languages() -> set[str]:
-    """Language models Tesseract has installed, e.g. ``{"eng", "spa", "lat"}``."""
-    result = subprocess.run(
-        [tesseract_path(), "--list-langs"], capture_output=True, text=True, check=False
-    )
-    # The first line is a header ("List of available languages in ...").
-    return {line.strip() for line in result.stdout.splitlines()[1:] if line.strip()}
 
 
 def parse_languages(value: str | Sequence[str] | None) -> list[str] | None:
@@ -177,8 +155,7 @@ def ocr_pdf(
     if mode not in MODES:
         raise OcrError(f"Unknown OCR mode {mode!r}; choose from {', '.join(MODES)}")
     pdf_path, output_path = Path(pdf_path), Path(output_path)
-    ocrmypdf = _import_ocrmypdf()
-    installed = available_languages()
+    tesseract_path()  # fail early when Tesseract is missing
 
     report = OcrReport(output_path=output_path, mode=mode, languages=[])
     report.page_count, report.empty_pages_before = _empty_pages(pdf_path)
@@ -186,11 +163,6 @@ def ocr_pdf(
     if chosen is None:
         chosen = guess_ocr_languages(pdf_path)
         report.languages_guessed = True
-    missing = [language for language in chosen if language not in installed]
-    if missing:
-        raise OcrLanguageMissingError(
-            f"Tesseract language(s) not installed: {', '.join(missing)}; {INSTALL_HINT}"
-        )
     report.languages = chosen
     report.macrons_restored = "lat" in chosen if latin_macrons is None else latin_macrons
     plugins = [LATIN_PLUGIN] if report.macrons_restored else []
@@ -210,9 +182,7 @@ def ocr_pdf(
     try:
         if not _ocr_source_copy(pdf_path, source):
             source = pdf_path
-        _run_ocrmypdf(
-            ocrmypdf, source, Path(tmp_name), chosen, mode, jobs, progress, plugins, report.pages
-        )
+        toolbox_pdf.ocr_pdf(source, tmp_name, chosen, mode, jobs, progress, plugins, report.pages)
         _, report.empty_pages_after = _empty_pages(Path(tmp_name))
         os.replace(tmp_name, output_path)
     except BaseException:
@@ -296,45 +266,6 @@ def default_output_path(pdf_path: str | Path) -> Path:
     return Path(pdf_path).with_suffix(".ocr.pdf")
 
 
-def _import_ocrmypdf():
-    tesseract_path()
-    try:
-        import ocrmypdf
-    except ImportError as exc:
-        raise OcrEngineMissingError(
-            "OCRmyPDF is not installed; install pdf-worker with the 'ocr' extra: "
-            "pip install 'pdf-worker[ocr]'"
-        ) from exc
-    return ocrmypdf
-
-
-def _run_ocrmypdf(
-    ocrmypdf, source, target, languages, mode, jobs, progress, plugins, pages=()
-) -> None:
-    from ocrmypdf import exceptions
-
-    try:
-        ocrmypdf.ocr(
-            source,
-            target,
-            language=languages,
-            mode=mode,
-            pages=",".join(str(page) for page in pages) or None,
-            # Plain PDF: PDF/A would need Ghostscript and changes nothing we use.
-            output_type="pdf",
-            jobs=jobs,
-            progress_bar=progress,
-            plugins=plugins,
-        )
-    except exceptions.MissingDependencyError as exc:
-        raise OcrEngineMissingError(f"OCR dependency missing: {exc}") from exc
-    except (exceptions.EncryptedPdfError, exceptions.InputFileError) as exc:
-        raise PdfOpenError(f"Could not OCR {source}: {exc}") from exc
-    except exceptions.ExitCodeException as exc:
-        message = str(exc).strip() or type(exc).__name__
-        raise OcrError(f"OCR failed for {source}: {message}") from exc
-
-
 def _empty_pages(pdf_path: Path) -> tuple[int, list[int]]:
     with open_pdf(pdf_path) as doc:
         empty = [
@@ -365,6 +296,7 @@ def _probe_ocr(doc: pymupdf.Document) -> str:
         png = doc.load_page(index).get_pixmap(
             dpi=_PROBE_DPI, colorspace=pymupdf.csGRAY, annots=False
         )
+        # uncached on purpose: the probe must see a failed run (toolbox's run hides it)
         result = subprocess.run(
             [tesseract_path(), "stdin", "stdout", "-l", probe],
             input=png.tobytes("png"),

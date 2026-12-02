@@ -17,6 +17,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import ai_client
+from toolbox.ocr.tesseract import OcrError
 from toolbox.security.virus_check import virus_check
 
 from pdf_worker import (
@@ -1742,6 +1743,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return args.handler(args)
-    except PdfWorkerError as exc:
+    except (PdfWorkerError, OcrError) as exc:  # OcrError is toolbox's, not ours
         print(f"Error: {exc}", file=sys.stderr)
         return 1

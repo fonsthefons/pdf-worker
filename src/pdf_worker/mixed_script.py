@@ -10,8 +10,7 @@ reading is kept.
 from dataclasses import dataclass
 
 import pymupdf
-
-from pdf_worker import tesseract_cache
+from toolbox.ocr.tesseract import run as run_tesseract
 
 GREEK = "grc"
 _DPI = 400
@@ -66,7 +65,7 @@ def _overlap(a: tuple, b: tuple) -> float:
 
 
 def _tsv(png: bytes, tesseract: str, language: str) -> list[Word]:
-    stdout = tesseract_cache.run(
+    stdout = run_tesseract(
         tesseract, ["stdin", "stdout", "-l", language, "--psm", "6", "--dpi", str(_DPI), "tsv"], png
     )
     words = []

@@ -27,8 +27,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 import pymupdf
+from toolbox.ocr.tesseract import run as run_tesseract
 
-from pdf_worker import tesseract_cache
 from pdf_worker.inline import margin_ref
 
 MARKS_KEY = "PdfWorkerMarginRefs"
@@ -460,7 +460,7 @@ def _tesseract_lines(gray, tesseract: str, language: str) -> list[list[tuple]]:
     import cv2
 
     ok, png = cv2.imencode(".png", gray)
-    stdout = tesseract_cache.run(
+    stdout = run_tesseract(
         tesseract,
         ["stdin", "stdout", "-l", language, "--dpi", str(_DPI), "tsv"],
         png.tobytes() if ok else b"",
@@ -546,7 +546,7 @@ def _read(gray, box, height: float, tesseract: str, again: bool = False) -> str:
         crop = cv2.resize(gray[y0 : box[3] + pad, x0 : box[2] + pad], None, fx=scale, fy=scale)
         crop = cv2.copyMakeBorder(crop, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=255)
         ok, png = cv2.imencode(".png", crop)
-        stdout = tesseract_cache.run(
+        stdout = run_tesseract(
             tesseract,
             ["stdin", "stdout", "--psm", "7", *_WHITELIST * restricted],
             png.tobytes() if ok else b"",
