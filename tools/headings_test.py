@@ -40,6 +40,7 @@ _NUMBER_RE = re.compile(r"^(?:\d{1,3}|[ivxlc]{1,6})$")
 FOUND, CORRECT = 0.6, 0.8
 
 
+# Not toolbox.text.normalize: NFKD and any non-alphanumeric becomes a space, to match headings loosely.
 def _norm(text: str) -> str:
     text = unicodedata.normalize("NFKD", text.lower())
     text = "".join(c if c.isalnum() else " " for c in text if not unicodedata.combining(c))

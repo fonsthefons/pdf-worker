@@ -578,6 +578,7 @@ def _matching(node: Node, prefix: str) -> Iterator[Node]:
             yield from _matching(child, prefix)
 
 
+# Not toolbox.text.normalize: drops the numbering, and NFKD splits ligatures before the accents go.
 def _norm(title: str) -> str:
     """A title without its numbering and accents, casefolded."""
     title = _NUMBERING_RE.sub("", title.strip())

@@ -2,9 +2,7 @@
 laid out as a PDF first). Highlights are found by their words, not by position."""
 
 import os
-import re
 import tempfile
-import unicodedata
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,11 +13,11 @@ from pdf_worker.document import open_pdf
 from pdf_worker.ebook_to_pdf import ebook_to_pdf
 from pdf_worker.errors import PdfOpenError, PdfWorkerError
 from pdf_worker.kindle_positions import Highlight, read_kindle_db
+from toolbox.text.normalize import token as normalize
 
 EBOOK_SUFFIXES = {".epub", ".fb2", ".mobi"}
 FUZZY_MIN = 8  # tokens; shorter highlights must match exactly
 _EDGE = 4  # tokens that must match at each end of a fuzzy span
-_NON_WORD = re.compile(r"\W+")
 
 Box = tuple[int, int, pymupdf.Rect]  # block, line, word rect
 Token = tuple[str, list[Box]]
@@ -77,10 +75,6 @@ def highlight_book(
         os.replace(Path(tmp) / "out.pdf", output_path)
     notes = sum(1 for h in highlights if h.note)
     return HighlightReport(output_path, title, len(chosen), noted, unmatched, notes - noted)
-
-
-def normalize(word: str) -> str:
-    return _NON_WORD.sub("", unicodedata.normalize("NFKC", word).casefold())
 
 
 def text_tokens(text: str) -> list[str]:
