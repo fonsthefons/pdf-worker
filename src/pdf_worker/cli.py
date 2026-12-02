@@ -17,6 +17,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import ai_client
+from toolbox.security.virus_check import virus_check
 
 from pdf_worker import (
     __version__,
@@ -29,7 +30,6 @@ from pdf_worker import (
     kindle,
     ocr,
     review,
-    virus_check,
 )
 from pdf_worker import convert as conversion
 from pdf_worker import summarize as summ
@@ -1334,7 +1334,7 @@ def _add_virus_check_command(subparsers: argparse._SubParsersAction) -> None:
         help="Check a file or a link for malware with VirusTotal.",
         description="Look a file up on VirusTotal by its hash (nothing is uploaded), or have "
         "VirusTotal check a link. Without a target it asks: pick a file in a dialog, or "
-        f"paste a URL. Needs {virus_check.KEY_VARIABLE} in the environment or .env. "
+        f"paste a URL. Needs {virus_check.KEY_VARIABLE} in the environment or toolbox/.env. "
         "Exit code 2 when something flags it as malicious or suspicious.",
     )
     parser.add_argument("target", nargs="?", help="A file, or an http(s) URL.")
@@ -1360,6 +1360,13 @@ def _pick_file() -> str:
 
 
 def _run_virus_check(args: argparse.Namespace) -> int:
+    try:
+        return _check_virus(args)
+    except virus_check.VirusTotalError as exc:
+        raise PdfWorkerError(str(exc)) from exc
+
+
+def _check_virus(args: argparse.Namespace) -> int:
     key = virus_check.api_key()
     target, asking = args.target, not args.target
     if asking:
