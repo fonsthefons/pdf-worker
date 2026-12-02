@@ -26,8 +26,7 @@ Run each as its own call, from the repo root (`/Users/fons/Documents/programs/pd
 - Dev tools in `tools/` (run with the venv's python): `find_text.py` (pages with a phrase),
   `page_lines.py` (the lines the pipeline sees on a page), `page_parts.py` (each line of a
   page with its part: furniture / footnote / body, and the layout model's label;
-  `--png OUT.png` draws the model's boxes), `render_clip.py` (a page area as
-  PNG), `epub_score.py` (an EPUB against a reference), `check_and_fix.py` (EPUBs whose
+  `--png OUT.png` draws the model's boxes), `epub_score.py` (an EPUB against a reference), `check_and_fix.py` (EPUBs whose
   `mimetype` entry isn't first/stored get repacked in place; `--check` only reports),
   `check.py` (`build OUT_DIR` / `compare BEFORE AFTER`; `--full` runs the whole-book builds below:
   the default before/after check for a pipeline change), the `--full` engines
@@ -84,9 +83,9 @@ These rules exist so that every command runs without needing my approval. I ofte
   (`GROQ_API_KEY`) come from the environment or `ai-client/.env`, not this repo's `.env`;
   missing AI features belong in ai-client, not here.
 - Long commands: never use the Bash tool's background mode (Claude Code keeps its output
-  under `/private/tmp`). Start them with `tools/run_logged.py NAME COMMAND...`, which
+  under `/private/tmp`). Start them with `../toolbox/scripts/run_logged.py NAME COMMAND...`, which
   detaches the command and logs to `scratch/logs/NAME.log` (last line: `exit CODE after N s`);
-  `tools/wait_log.py LOG` waits for that line and prints the log's end.
+  `../toolbox/scripts/wait_log.py LOG` waits for that line and prints the log's end.
 - Temp files: `TMPDIR` and `PIP_CACHE_DIR` point into `scratch/` (set in `.claude/settings.local.json`), and pytest's `tmp_path` lives in `scratch/pytest` (set in `tests/conftest.py`). If `scratch/tmp` is missing, create it with `mkdir -p`. Code you write must not hard-code `/tmp`.
 - Don't write to Claude's auto-memory folder (it is outside the repo). Record lasting notes in this file or in `PROGRESS.md` instead.
 
