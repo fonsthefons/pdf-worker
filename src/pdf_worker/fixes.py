@@ -68,7 +68,7 @@ from functools import cache
 from itertools import islice
 from pathlib import Path
 
-from ai_client import check
+from toolbox.text import check
 
 from pdf_worker.inline import (
     END_ITALIC,

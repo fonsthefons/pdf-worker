@@ -17,6 +17,10 @@ AI=../ai-client
 [ -d "$AI" ] || try "clone ai-client" git clone git@github.com:fonsthefons/ai-client.git "$AI"
 [ -x "$AI/.venv/bin/python" ] || try "ai-client install" "$AI/install.sh"
 
+# 1a. toolbox: the sibling repo with the word check (toolbox.text) and Apple Vision (toolbox.ocr)
+TB=../toolbox
+[ -d "$TB" ] || try "clone toolbox" git clone git@github.com:fonsthefons/toolbox.git "$TB"
+
 # 1b. control-panel: the sibling repo behind ./ui.sh (tasks as a browser page)
 CP=../control-panel
 [ -d "$CP" ] || try "clone control-panel" git clone git@github.com:fonsthefons/control-panel.git "$CP"
@@ -31,7 +35,7 @@ done
 # 3. .venv (Homebrew's python3: macOS's own is 3.9, pyproject needs 3.11+)
 [ -x .venv/bin/python ] || try ".venv" python3 -m venv .venv
 # [paddle] is only pymupdf-fonts (small); the tests need it too
-try "pip: ai-client + control-panel + pdf-worker[dev,ocr,paddle]" .venv/bin/python -m pip install -q -e "$AI" -e "$CP" -e '.[dev,ocr,paddle]'
+try "pip: ai-client + toolbox + control-panel + pdf-worker[dev,ocr,paddle]" .venv/bin/python -m pip install -q -e "$AI" -e "$TB" -e "$CP" -e '.[dev,ocr,paddle]'
 
 # 4. Folders for `pdf-worker process`, and scratch/ (tests put tmp_path in scratch/pytest); all gitignored
 mkdir -p file_conversion/file_inbox file_conversion/file_outbox file_conversion/file_work scratch/tmp
@@ -57,8 +61,9 @@ cat <<'EOF'
 
 EXTRA STEPS (by hand):
   • ai-client must sit next to this repo (../ai-client). Its .env holds GROQ_API_KEY (model-assisted review)
-    and its data/ the word lists and data/decisions.tsv (your review decisions, shared by every book).
     Check: ../ai-client/.venv/bin/python -m ai_client
+  • toolbox must sit next to this repo (../toolbox). Its data/ holds the word lists and data/decisions.tsv
+    (your review decisions, shared by every book). Check: ../toolbox/.venv/bin/python -m toolbox.text.check status
   • test_pdfs/ is not in git (large, copyrighted): copy it from the old Mac for the integration tests
     (README: Development lists the files).
   • find-book: optional extra sites and an OpenAlex key in ~/.config/pdf-worker/find-book.toml.

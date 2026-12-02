@@ -11,7 +11,7 @@ The fixes are stored on each page (``/PdfWorkerFixes``: the word's box, the old 
 new word) and applied by ``pdf_worker.layout.page_lines``, so every command reads the
 corrected words while sizes, fonts and positions stay as they were.
 
-Apple Vision comes from ``ocrmac`` (macOS), through ``ai_client.apple_vision``. Without
+Apple Vision comes from ``ocrmac`` (macOS), through ``toolbox.ocr.apple_vision``. Without
 it there is no majority to be had and pages are left as they are.
 """
 
@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pymupdf
-from ai_client import apple_vision
+from toolbox.ocr import apple_vision
 
 from pdf_worker import tesseract_cache
 from pdf_worker.document import TEXT_FLAGS

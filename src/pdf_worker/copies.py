@@ -10,7 +10,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from ai_client import check
+from toolbox.text import check
 
 from pdf_worker.convert import guess_language
 from pdf_worker.document import open_pdf
