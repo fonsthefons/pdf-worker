@@ -12,11 +12,10 @@ from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 
 import pymupdf
-from toolbox.pdf.reader import BOLD, WORD_GAP
-from toolbox.pdf.reader import page_lines as read_lines
 
 from pdf_worker.bilingual import apply_words, page_words
 from pdf_worker.consensus import apply_fixes, page_fixes
+from pdf_worker.document import TEXT_FLAGS
 from pdf_worker.endnotes import (
     ChapterNotes,
     lossy_min_run,
@@ -31,6 +30,10 @@ from pdf_worker.note_numbers import FROM_SUP, SUP_DIGITS
 from pdf_worker.pdf_tags import TagBox
 
 SUPERSCRIPT = 1  # MuPDF span flag bits
+BOLD = 16
+# A gap between two letters wider than this share of the font size is a word space
+# (a normal space is ~0.25 em; letters sit much closer, kerned or not).
+_WORD_GAP = 0.15
 
 # Lines whose font is this much bigger than the body font are headings.
 HEADING_RATIO = 1.15
@@ -177,50 +180,24 @@ def page_lines(page: pymupdf.Page) -> list[Line]:
     words = page_words(page)
     glued = page_refs(page)
     lines = []
-    for read in read_lines(page):
-        spans = _spans(read.chars)
-        chars = [char for span in spans for char in span["chars"]]
-        if words:
-            apply_words(chars, words)
-        if fixes:
-            apply_fixes(chars, fixes)
-        if marks:  # after the fixes, which look for letters only
-            apply_marks(chars, marks)
-        if glued:
-            apply_refs(chars, glued)
-        spans = _with_text(spans)
-        sizes: Counter[float] = Counter()
-        for span in spans:
-            sizes[round(span["size"], 1)] += len(span["text"].strip())
-        size = sizes.most_common(1)[0][0] if sizes else 0.0
-        lines.append(Line(spans=spans, size=size, bbox=ink_bbox(spans, read.bbox)))
+    for block in page.get_text("rawdict", flags=TEXT_FLAGS)["blocks"]:
+        for line in block.get("lines", ()):
+            if words:
+                apply_words([char for span in line["spans"] for char in span["chars"]], words)
+            if fixes:
+                apply_fixes([char for span in line["spans"] for char in span["chars"]], fixes)
+            if marks:  # after the fixes, which look for letters only
+                apply_marks([char for span in line["spans"] for char in span["chars"]], marks)
+            if glued:
+                apply_refs([char for span in line["spans"] for char in span["chars"]], glued)
+            spans = _with_text(line["spans"])
+            sizes: Counter[float] = Counter()
+            for span in spans:
+                sizes[round(span["size"], 1)] += len(span["text"].strip())
+            size = sizes.most_common(1)[0][0] if sizes else 0.0
+            lines.append(Line(spans=spans, size=size, bbox=ink_bbox(spans, line["bbox"])))
     table = sizes_by_leading(page.parent)
     return same_leading_sizes(lines, table) if table else lines
-
-
-def _spans(chars) -> list[dict]:
-    """A reader line's characters as ``rawdict`` spans: runs of one font, size and flags."""
-    spans: list[dict] = []
-    for ch in chars:
-        if not spans or (spans[-1]["font"], spans[-1]["size"], spans[-1]["flags"]) != (
-            ch.font,
-            ch.size,
-            ch.flags,
-        ):
-            spans.append(
-                {
-                    "font": ch.font,
-                    "size": ch.size,
-                    "flags": ch.flags,
-                    "origin": ch.origin,
-                    "chars": [],
-                }
-            )
-        spans[-1]["chars"].append({"c": ch.c, "bbox": ch.bbox, "origin": ch.origin})
-    for span in spans:
-        x0s, y0s, x1s, y1s = zip(*(c["bbox"] for c in span["chars"]), strict=True)
-        span["bbox"] = (min(x0s), min(y0s), max(x1s), max(y1s))
-    return spans
 
 
 def ink_bbox(spans: tuple[dict, ...], fallback) -> tuple[float, float, float, float]:
@@ -254,7 +231,7 @@ def _with_text(spans: list[dict]) -> tuple[dict, ...]:
                 prev is not None
                 and not prev["c"].isspace()
                 and not char["c"].isspace()
-                and char["bbox"][0] - prev["bbox"][2] > WORD_GAP * span["size"]
+                and char["bbox"][0] - prev["bbox"][2] > _WORD_GAP * span["size"]
             ):
                 if not pieces:
                     pieces.append((False, [], []))
