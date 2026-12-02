@@ -28,8 +28,8 @@ from typing import TYPE_CHECKING
 
 import pymupdf
 from toolbox.ocr import apple_vision
+from toolbox.ocr.tesseract import run as run_tesseract
 
-from pdf_worker import tesseract_cache
 from pdf_worker.document import TEXT_FLAGS
 
 if TYPE_CHECKING:
@@ -256,7 +256,7 @@ def _tesseract_words(gray: "np.ndarray", tesseract: str, language: str) -> list[
     import cv2
 
     ok, png = cv2.imencode(".png", gray)
-    stdout = tesseract_cache.run(
+    stdout = run_tesseract(
         tesseract,
         ["stdin", "stdout", "-l", language, "--dpi", str(_DPI)],
         png.tobytes() if ok else b"",

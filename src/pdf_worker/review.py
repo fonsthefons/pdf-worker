@@ -28,7 +28,6 @@ import pymupdf
 from toolbox.text import check
 
 from pdf_worker import paddle_ocr
-from pdf_worker.errors import PdfWorkerError
 from pdf_worker.fixes import (
     _COUNT_RE,
     _SENTENCE,
@@ -39,7 +38,7 @@ from pdf_worker.fixes import (
     write_fixes,
 )
 from pdf_worker.mixed_script import _tsv
-from pdf_worker.ocr import available_languages, tesseract_path
+from pdf_worker.ocr import OcrError, available_languages, tesseract_path
 
 KINDS = ("spelling", "chars")
 ACTIONS = {"replace", "ignore", "attach", "drop", "accept", "move", "add"}
@@ -74,7 +73,7 @@ def packets(pdf: Path, rows: list[Fix], folder: Path) -> list[dict]:
     try:
         tesseract = tesseract_path()
         language = "spa" if "spa" in available_languages() else "eng"
-    except PdfWorkerError:  # no Tesseract: no crops, but still a review
+    except OcrError:  # no Tesseract: no crops, but still a review
         tesseract = language = ""
     (folder / "crops").mkdir(parents=True, exist_ok=True)
     result = []

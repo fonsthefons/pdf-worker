@@ -37,6 +37,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from toolbox.ocr.tesseract import OcrError
+
 from pdf_worker import (
     book_report,
     convert,
@@ -112,7 +114,7 @@ def process(
         say(f"{path.name}:")
         try:
             results.append(_process_book(root, path, engine, say, on_step, settings or {}, finish))
-        except PdfWorkerError as exc:
+        except (PdfWorkerError, OcrError) as exc:
             results.append(BookResult(path.name, "failed", str(exc)))
     return results
 

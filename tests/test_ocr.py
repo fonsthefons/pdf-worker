@@ -178,7 +178,7 @@ def test_bad_mode_and_bad_input(make_pdf, tmp_path):
 
 
 def test_missing_tesseract_is_a_clean_error(make_pdf, tmp_path, monkeypatch):
-    monkeypatch.setattr(ocr.shutil, "which", lambda name: None)
+    monkeypatch.setattr("toolbox.ocr.tesseract.shutil.which", lambda name: None)
 
     with pytest.raises(ocr.OcrEngineMissingError, match="brew install tesseract"):
         ocr.ocr_pdf(make_pdf(["x"]), tmp_path / "out.pdf")
