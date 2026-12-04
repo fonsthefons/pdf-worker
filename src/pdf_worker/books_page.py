@@ -175,6 +175,8 @@ class Books:
         if action == "summarise":
             blocks, outline, nodes, level, opts, ai, prompt = self._summary(data)
             formats = _formats(data.get("formats"), convert.FORMATS)
+            # Beyond the CLI's defaults: only the page's choices. --level/--detail are always
+            # sent (page defaults 0/normal = the CLI's); --to: the page's formats (CLI: pdf,md).
             args = ["summarize", str(self.root / inbox.WORK / data["name"])]
             for node in nodes:
                 args += ["--section", str(node.number)]
@@ -206,6 +208,8 @@ class Books:
             if not isinstance(names, list) or not names:
                 raise PdfWorkerError("no books chosen")
             formats = _formats(data.get("formats"), inbox.FORMATS)
+            # Beyond `process FILE`'s defaults: --to (the formats ticked on the page) and the
+            # sentence check said either way (its "AI" tick; the CLI's unset = on for scans).
             check = "--sentence-check" if data.get("ai", True) else "--no-sentence-check"
             for name in names:
                 book("new", name)
@@ -230,7 +234,8 @@ class Books:
                 if self._busy(name):
                     raise PdfWorkerError(f"{name} has a job queued or running")
                 self._stop_side(name)
-                inbox.reopen(self.root, name)
+                inbox.reopen(self.root, name)  # here, not in the child: refused at once
+            # = `process FILE --reopen --finish`, the reopen done above.
             return self._queue([(action, name, ["process", self._inbox(name), "--finish"])])
         if action == "kindle":
             done = book("done", name)
@@ -241,13 +246,14 @@ class Books:
                 return {"shown": str(ready)}
             pdf = self.root / inbox.WORK / name / f"{stem}.pdf"  # never the raw original
             output = folder / (stem + KINDLE)
+            # -o: beside the book's other outputs, not beside the work copy read.
             return self._queue([(action, name, ["kindle", str(pdf), "-o", str(output)])])
         if action == "reopen":
             book("done", name)
             with self.changed:
                 if self._busy(name):
                     raise PdfWorkerError(f"{name} has a job queued or running")
-                inbox.reopen(self.root, name)
+                inbox.reopen(self.root, name)  # what `process FILE --reopen` does first
             return {"reopened": name}
         if action in SIDE:
             return {"url": self._open_side(action, name, reviewable(name))}
@@ -319,8 +325,7 @@ class Books:
         if not isinstance(prompt, str):
             raise PdfWorkerError("the instructions must be text")
         ticked = set(sections)
-        chosen = [nodes[s - 1] for s in sorted(ticked)]
-        chosen = [n for n in chosen if not _ancestors(n) & ticked]
+        chosen = summ.select(outline, sorted(ticked)) if ticked else []  # as the CLI picks
         opts = {"lang": None, "detail": detail, "keep_bold": data.get("keep_bold") is True}
         return blocks, outline, chosen, level, opts, ai, prompt
 
@@ -370,6 +375,7 @@ class Books:
                 raise PdfWorkerError(f"{name} has a job queued or running")
             if self.side:
                 self.side["child"].stop()
+            # A free port and no browser of its own: the Books page opens its URL.
             child = self.start([action, pdf, "--port", "0", "--no-browser"])
             self.side = {"action": action, "name": name, "child": child}
         child.ready.wait()
@@ -387,14 +393,6 @@ def _formats(formats, allowed) -> list[str]:
     ):
         raise PdfWorkerError(f"formats must be some of {', '.join(allowed)}")
     return formats
-
-
-def _ancestors(node: summ.Node) -> set[int]:
-    numbers = set()
-    while node.parent is not None:
-        node = node.parent
-        numbers.add(node.number)
-    return numbers
 
 
 def _cache(blocks: Path) -> Path:

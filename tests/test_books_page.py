@@ -313,6 +313,32 @@ def test_summarise_queues_argv_from_the_ticked_parts(books, drafted):
     ]  # fmt: skip
 
 
+def test_summarise_argv_gives_what_the_cli_typed_by_hand_gives(books, drafted, monkeypatch):
+    from types import SimpleNamespace
+
+    from test_summarize import FakeChat
+
+    from pdf_worker.cli import main
+
+    class Chat(FakeChat, EstimateChat):
+        client, notes, answered = SimpleNamespace(key="k"), [], {}
+
+        def __init__(self, model=None):
+            FakeChat.__init__(self)
+
+    monkeypatch.setattr(summ, "ModelChat", Chat)
+    # Part 2 is under part 1: the page sends only 1.
+    books.act("summarise", {"name": "d.pdf", "sections": [1, 2], "formats": ["md"]})
+    until(lambda: books.started)
+    assert main(books.started[0].args) == 0
+    page = {p.name: p.read_text() for p in (drafted / inbox.OUTBOX / "d").glob("*.md")}
+
+    work, by_hand = str(drafted / inbox.WORK / "d.pdf"), drafted / "by-hand"
+    args = ["summarize", work, "--section", "1", "--section", "2", "--to", "md", "--fresh"]
+    assert main([*args, "--out-dir", str(by_hand)]) == 0
+    assert page and page == {p.name: p.read_text() for p in by_hand.glob("*.md")}
+
+
 def test_summarise_refuses_bad_choices(books, drafted):
     good = {"name": "d.pdf", "formats": ["md"]}
     for bad in [

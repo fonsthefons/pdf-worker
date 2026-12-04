@@ -165,6 +165,7 @@ def test_select_by_number_and_path(book):
     assert sm.select(outline, ["2 > 2.1 > 2.1.b"])[0].title == "2.1.b F"
     assert sm.select(outline, ["2.1.a"])[0].number == 7
     assert sm.select(outline, []) == outline.root.children
+    assert [n.number for n in sm.select(outline, [2, 1, "1"])] == [1]  # 2 is inside 1
     with pytest.raises(sm.SummarizeError, match="no part matches.*2.1 D"):
         sm.select(outline, ["2 > x"])
     with pytest.raises(sm.SummarizeError, match="no part matches"):

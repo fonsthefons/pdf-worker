@@ -15,7 +15,6 @@ from pathlib import Path
 
 from pdf_worker import consensus, convert, ocr
 from pdf_worker.document import open_pdf
-from pdf_worker.fixes import default_fixes_path
 from pdf_worker.ocr_check import TextLayerReport, assess_text_layer
 
 # Send to Kindle by e-mail accepts files up to 50 MB.
@@ -65,15 +64,19 @@ def make_kindle_book(
                     pdf_path, output_path.parent, assessment, ocr_languages, progress, engine
                 )
             )
-        conversion = convert.convert_pdf(
+        from pdf_worker.inbox import build_book  # inbox imports this module
+
+        # The same build as `process` and `convert`; the review file beside pdf_path.
+        conversion = build_book(
             source,
             output_path,
             "epub",
+            source_pdf=pdf_path,
+            # A scan as `process` judges one (inbox._prepare's "ocr").
+            scan=use_ocr and (bool(assessment.mode) or assessment.scanned_pages >= 0.5),
             title=title,
             author=author,
             language=language,
-            fixes_path=default_fixes_path(pdf_path),  # the source may be a temporary copy
-            source_pdf=pdf_path,
         )
     return KindleReport(
         output_path=output_path,

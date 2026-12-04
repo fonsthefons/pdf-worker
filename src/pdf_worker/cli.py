@@ -366,6 +366,14 @@ def _add_convert_command(subparsers: argparse._SubParsersAction) -> None:
         help="Don't run the layout model (PaddleOCR-VL's page boxes: titles, text blocks, "
         "bibliography entries), as the Books page does; the rules alone decide.",
     )
+    parser.add_argument(
+        "--sentence-check",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="With --ocr only, as `process` does for scans: a free OpenRouter model settles "
+        "each suspect word from its sentence instead of leaving a row to review. On by "
+        "default.",
+    )
     _add_ocr_options(parser)
     parser.set_defaults(handler=_run_convert)
 
@@ -381,9 +389,11 @@ def _run_convert(args: argparse.Namespace) -> int:
         notes_at=args.notes,
         margin_refs=args.margin_refs,
         estimate_margin_refs=args.estimate_margin_refs,
-        fixes_path=args.fixes or default_fixes_path(args.pdf),  # not the OCR'd copy's
+        fixes_path=args.fixes,  # default: beside args.pdf, not the OCR'd copy
         marks=args.marks,
         tags=args.tags,
+        source_pdf=args.pdf,  # the OCR'd copy has no useful metadata of its own
+        sentence_check=args.sentence_check,
     )
     if args.ocr in ("redo", "force") and args.engine == "paddle":
         # The book is built from Paddle's blocks themselves, not from a text layer.
@@ -400,28 +410,28 @@ def _run_convert(args: argparse.Namespace) -> int:
             on_page=_progress("Step 1/2, OCR"),
         )
         print(f"OCR ({args.ocr}, paddle): {len(rows)} of {count} page(s) read")
-        report = conversion.convert_pdf(
+        report = inbox.build_book(
             args.pdf,
             output,
             fmt,
             title=args.title,
+            scan=True,
             paddle_rows=rows,
             on_page=_progress("Step 2/2, building the book"),
             **options,
         )
         return _print_convert_summary(report, output, fmt)
     with _maybe_ocr(args, output) as pdf:
-        # The layout model's boxes, as the Books page's Prepare uses them: same book.
-        layout = inbox.layout_rows(pdf, print, _progress) if args.layout else None
-        # The OCR'd copy has no useful metadata of its own: use the original's.
-        report = conversion.convert_pdf(
+        # The same build as the Books page's Prepare (`process`): same book.
+        report = inbox.build_book(
             pdf,
             output,
             fmt,
             title=args.title,
-            source_pdf=args.pdf,
+            scan=bool(args.ocr),
+            layout=args.layout,
+            say=print,
             on_step=_progress,
-            layout_rows=layout,
             **options,
         )
     return _print_convert_summary(report, output, fmt)
@@ -1049,6 +1059,13 @@ def _add_process_command(subparsers: argparse._SubParsersAction) -> None:
         "or a reopened finished book rebuilt with the decisions made since.",
     )
     parser.add_argument(
+        "--reopen",
+        action="store_true",
+        help="FILE (its path in file_inbox) is a finished book: move it (and its marks) back "
+        "from file_work/converted first, as the Books page's Reopen does; with --finish "
+        "it is rebuilt at once (the page's Rebuild).",
+    )
+    parser.add_argument(
         "--clean",
         action="store_true",
         help="Only delete what belongs to no book left in file_inbox: work folders, the "
@@ -1104,6 +1121,10 @@ def _run_process(args: argparse.Namespace) -> int:
         args.settings["mark"] = True
     if args.sentence_check is not None:
         args.settings["sentence_check"] = args.sentence_check
+    if args.reopen:
+        if not args.book or args.book.parent.name != inbox.INBOX:
+            raise PdfWorkerError("--reopen needs the finished book's path in file_inbox.")
+        inbox.reopen(args.folder, args.book.name)
     results = _process_folder(args)
     rebuild = "pdf-worker process" + (
         "" if args.folder == PROCESS_FOLDER else f" {shlex.quote(str(args.folder))}"

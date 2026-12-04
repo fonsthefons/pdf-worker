@@ -1,5 +1,22 @@
 # Progress
 
+## UI/CLI parity: one book build (2026-12-04, branch `feature/ui-cli-parity`, plan step P2)
+- `inbox.build_book`: the book build's options and pre-steps (layout model, Paddle rows,
+  review file beside the original, marks/tags, sentence check on scans only) in one
+  function; `process` (`_build`), `convert` (both branches), `kindle` and
+  `tools/regression.py` (so `quality.py`) call it. OCR stays with each caller (process and
+  kindle judge the text layer, convert only with `--ocr`). `parts_report.py` says why not.
+- `convert --sentence-check/--no-sentence-check` (on, scans read with `--ocr` only), as
+  `process`. `process FILE --reopen [--finish]`: the CLI of the Books page's Reopen/Rebuild
+  (were page-only, DRIFT in docs/ui-cli-parity.md).
+- `summarize.select` drops parts inside another chosen one, as the page did: the CLI's
+  summary name now matches the page's; the page calls `select` too.
+- Books page: comments at each argv flag beyond the CLI defaults; ui.json
+  `summarize-text` lists `--to` under `intended`.
+- Tests: `test_cli.py` (tagged PDF via process and convert: identical EPUBs; `--reopen`),
+  `test_books_page.py` (page argv vs CLI typed: same summary files), `test_summarize.py`.
+- Check: Lumen fidei via both (`scratch/lumen/ui_build.py PDF OUT_DIR`): identical.
+
 ## `convert` builds the same book as the Books page (2026-12-04, branch `fix/cli-layout-model`)
 - Why they differed: Prepare (`inbox._build`) passed the layout model's rows
   (`layout_rows`) to `convert_pdf`; `pdf-worker convert` never did, so it was the rules

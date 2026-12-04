@@ -342,12 +342,10 @@ def _process_book(root, entry, engine, say, on_step, given, finish=False) -> Boo
         _prepare(original, pdf, engine, say)
     if settings.get("mark") and not marked.exists():
         return BookResult(name, "mark", f"{chosen}to mark", mark_pdf=pdf)
-    layout = None if (work / PADDLE_MARK).exists() else layout_rows(pdf, say, on_step)
-
     target = outbox if reviewed else outbox / DRAFTS
     target.mkdir(parents=True, exist_ok=True)
     say(f"  building: {', '.join(formats)}")
-    conversion = _build(original, stem, pdf, target, on_step, settings, layout)
+    conversion = _build(original, stem, pdf, target, say, on_step, settings)
     note = ""
     if "searchable" in formats and (work / PADDLE_MARK).exists():
         note = "; no searchable PDF (PaddleOCR-VL adds no text layer)"
@@ -586,7 +584,7 @@ def _copy(source: Path, target: Path) -> None:
 
 def layout_rows(pdf: Path, say, on_step) -> dict[int, dict] | None:
     """The layout model's boxes for every page (``paddle_ocr.layout_pages``), for a book
-    built from its text layer: here and in ``pdf-worker convert``, so both build alike.
+    built from its text layer (``build_book``).
     Without them (no Paddle environment, or the model failed) the book is built by the
     rules alone; that is said once a run."""
     from pdf_worker.ocr import OcrError
@@ -602,14 +600,53 @@ def layout_rows(pdf: Path, say, on_step) -> dict[int, dict] | None:
         return None
 
 
-def _build(
-    original: Path, stem: str, pdf: Path, folder: Path, on_step, settings, layout=None
+def build_book(
+    pdf: str | Path,
+    output: str | Path,
+    fmt: str = "epub",
+    *,
+    source_pdf: str | Path | None = None,
+    scan: bool = False,
+    paddle_rows: list[dict] | None = None,
+    layout: bool = True,
+    sentence_check: bool = True,
+    say: Callable[[str], None] = lambda message: None,
+    on_step: Callable[[str, str], Callable[[int, int], None]] | None = None,
+    **options,
 ) -> convert.ConvertReport:
+    """The one build of a book from its text, for ``process``, ``convert``, ``kindle`` and
+    the tools that build books, so a PDF gives the same book whichever way it is built.
+
+    ``pdf`` is read as it is: the OCR stays with each caller (``process`` and ``kindle``
+    judge the text layer and OCR when needed, ``convert`` only with ``--ocr``), which
+    says what it chose: ``scan`` (the text came from OCR) or ``paddle_rows``
+    (PaddleOCR-VL's blocks: built from them). Otherwise the layout model's boxes are
+    passed (``layout``; ``layout_rows``). The sentence check runs on scans only. The
+    review file is ``<stem>.fixes.tsv`` beside ``source_pdf`` (the original, whose
+    metadata and file name are used; default ``pdf``) unless ``fixes_path`` is given.
+    Marks and tags are ``convert_pdf``'s (``marks``, ``tags``: on unless turned off).
+    ``options`` go to ``convert.convert_pdf``."""
+    source_pdf = Path(source_pdf or pdf)
+    boxes = None if paddle_rows or not layout else layout_rows(Path(pdf), say, on_step)
+    options["fixes_path"] = options.get("fixes_path") or default_fixes_path(source_pdf)
+    return convert.convert_pdf(
+        pdf,
+        output,
+        fmt,
+        paddle_rows=paddle_rows,
+        on_step=None if paddle_rows else on_step,
+        source_pdf=source_pdf,
+        layout_rows=boxes,
+        sentence_check=sentence_check and scan,
+        **options,
+    )
+
+
+def _build(original: Path, stem: str, pdf: Path, folder: Path, say, on_step, settings):
     """Write the book's formats into ``folder``; return the EPUB's report. The EPUB is
     always made (the report counts its words): in the work folder when not asked for.
     The book is built once; its structure is kept as ``<stem>.blocks.jsonl`` in the work
-    folder (``pdf_worker.blocks_file``).
-    ``layout``: the layout model's rows, for a book built from the text layer."""
+    folder (``pdf_worker.blocks_file``)."""
     rows = None
     if (pdf.parent / PADDLE_MARK).exists():
         from pdf_worker.paddle_ocr import paddle_pages
@@ -618,18 +655,20 @@ def _build(
             rows = paddle_pages(pdf, list(range(doc.page_count)))
     formats = settings.get("formats", DEFAULT_FORMATS)
     also = {f: _outputs(folder, stem, [f])[0] for f in formats if f not in ("epub", "searchable")}
-    return convert.convert_pdf(
+    return build_book(
         pdf,
         _outputs(folder if "epub" in formats else pdf.parent, stem, ["epub"])[0],
         "epub",
-        also=also,
-        blocks_path=pdf.parent / f"{stem}{BLOCKS}",
-        paddle_rows=rows,
-        on_step=None if rows else on_step,
         # The original's PDF metadata and file name, not the copy's.
         source_pdf=original if original.suffix.lower() == ".pdf" else pdf,
-        layout_rows=layout,
-        sentence_check=bool(settings.get("sentence_check", True)) and _is_scan(pdf.parent),
+        scan=_is_scan(pdf.parent),
+        paddle_rows=rows,
+        sentence_check=bool(settings.get("sentence_check", True)),
+        say=say,
+        on_step=on_step,
+        fixes_path=default_fixes_path(pdf),  # the work folder's, beside the PDF built from
+        also=also,
+        blocks_path=pdf.parent / f"{stem}{BLOCKS}",
         **{k: settings[k] for k in BOOK_OPTIONS if k in settings},
     )
 
