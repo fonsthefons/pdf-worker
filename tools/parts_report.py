@@ -8,6 +8,8 @@ and compares them with the layout model's labels (``paddle_ocr.layout_pages``, c
 in scratch/paddle-home). For each part it counts the lines (pages, for contents) both
 call that part, only the rule, only the model, with the 5 pages (1-based) holding most
 of each. Furniture (running heads, page numbers) is left out of every count.
+It calls ``convert_pdf`` itself, not ``inbox.build_book``: it needs the layout rows in
+hand (to watch them) and must stop when the model is missing, not build without it.
 
 - footnote region: lines of the page's footnote region (``footnotes._find_region``) /
   ``footnote``, ``vision_footnote``.

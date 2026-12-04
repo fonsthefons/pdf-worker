@@ -23,6 +23,7 @@
       "The summary lands in its own folder: file_outbox/<text name>/."
     ],
     "show": ["book", "detail", "ai", "check", "prompt", "to"],
+    "intended": {"--to": "pasted text: Markdown only by default (CLI: pdf,md)"},
     "fields": {
       "book": {"label": "Text", "kind": "paste", "dir": "file_conversion/file_work/pasted"},
       "detail": {"label": "Length"},

@@ -71,6 +71,51 @@ def test_convert_uses_the_layout_model_like_the_books_page(make_pdf, tmp_path, m
     assert given[0] is rows and given[1] is None
 
 
+def _epub_entries(path):
+    import re
+    import zipfile
+
+    with zipfile.ZipFile(path) as z:  # content.opf's modified time aside
+        return {n: re.sub(rb"dcterms:modified\">[^<]*", b"", z.read(n)) for n in z.namelist()}
+
+
+def test_process_and_convert_build_the_same_epub(tmp_path):
+    # The Books page's Prepare runs `process`; both go through inbox.build_book.
+    import shutil
+
+    from test_pdf_tags import PAGE, _tagged_pdf
+
+    from pdf_worker import inbox
+
+    pdf = _tagged_pdf(tmp_path / "book.pdf", [PAGE, PAGE])
+    root = tmp_path / "root"
+    (root / inbox.INBOX).mkdir(parents=True)
+    shutil.copy2(pdf, root / inbox.INBOX / "book.pdf")
+
+    assert main(["process", str(root / inbox.INBOX / "book.pdf"), "--to", "epub"]) == 0
+    assert main(["convert", str(pdf), "-o", str(tmp_path / "cli.epub")]) == 0
+
+    built = _epub_entries(root / inbox.OUTBOX / "book" / "book.epub")
+    assert built == _epub_entries(tmp_path / "cli.epub")
+
+
+def test_process_reopen_finish_is_the_books_pages_rebuild(make_pdf, tmp_path):
+    from pdf_worker import inbox
+
+    root = tmp_path / "root"
+    (root / inbox.INBOX).mkdir(parents=True)
+    os.replace(make_pdf(["Chapter One\n\nIt was a quiet morning."]), root / inbox.INBOX / "a.pdf")
+    book = str(root / inbox.INBOX / "a.pdf")
+    assert main(["process", book]) == 0
+    assert (root / inbox.WORK / inbox.CONVERTED / "a.pdf").exists()
+
+    assert main(["process", book, "--reopen", "--finish"]) == 0
+    assert (root / inbox.WORK / inbox.CONVERTED / "a.pdf").exists()  # rebuilt and filed again
+    assert (root / inbox.OUTBOX / "a" / "a.epub").exists()
+    assert main(["process", book, "--reopen", "--finish"]) == 0  # again: the name is right
+    assert main(["process", str(root), "--reopen"]) == 1  # a folder: no single book
+
+
 def test_no_command_shows_help(capsys):
     assert main([]) == 0
 

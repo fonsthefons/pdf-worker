@@ -252,7 +252,11 @@ def select(outline: Outline, specs: Iterable[int | str]) -> list[Node]:
                 raise SummarizeError(f"{what} {part.strip()!r} in {spec!r}: {listed}")
             found = matches
         chosen.append(found[0])
-    return chosen
+    # A part inside another chosen one (or chosen twice) is already summarized with it:
+    # dropped, so the summary's name says only the parts that count (as the Books page).
+    picked = {id(node) for node in chosen}
+    kept = [n for n in chosen if not any(id(a) in picked for a in _ancestors(n)[:-1])]
+    return list({id(n): n for n in kept}.values())
 
 
 def estimate(

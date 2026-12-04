@@ -87,31 +87,32 @@ def convert_book(
 ) -> dict:
     """``pdf`` to ``out/<label>.md`` and its numbers to ``out/<label>.json``. ``paddle``:
     built from PaddleOCR-VL's rows (a scan; all its pages must be cached), else from the
-    text layer with the layout model's rows, as the inbox passes them. ``marks``: follow
-    the book's marks file, if it has one."""
+    text layer with the layout model's rows. Built by ``inbox.build_book``, as ``process``
+    and ``convert`` build books. ``marks``: follow the book's marks file, if it has one."""
     # Both kinds of rows are cached in scratch/paddle-home.
     os.environ.setdefault("PDF_WORKER_PADDLE_CACHE", str(ROOT / "scratch" / "paddle-home"))
-    from pdf_worker.convert import convert_pdf
     from pdf_worker.document import open_pdf
-    from pdf_worker.paddle_ocr import layout_pages, paddle_pages
+    from pdf_worker.inbox import build_book
+    from pdf_worker.paddle_ocr import paddle_pages
 
+    rows = None
     if paddle:
         with open_pdf(pdf) as doc:
-            pages = list(range(doc.page_count))
-        rows = {"paddle_rows": paddle_pages(pdf, pages)}
-    else:
-        rows = {"layout_rows": layout_pages(pdf)}
+            rows = paddle_pages(pdf, list(range(doc.page_count)))
     md = out / f"{label}.md"
-    report = convert_pdf(
+    report = build_book(
         pdf,
         md,
         "md",
+        scan=paddle,
+        paddle_rows=rows,
+        sentence_check=False,  # no AI calls: the numbers must not depend on a model's day
+        say=print,
         title=label,
         author="-",
         cover=False,
         fixes_path=out / f"{label}.fixes.tsv",
         marks=marks,
-        **rows,
     )
     result = numbers(md, report.stats)
     _write_atomic(out / f"{label}.json", json.dumps(result, ensure_ascii=False, indent=1))
