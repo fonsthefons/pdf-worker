@@ -68,9 +68,7 @@ from functools import cache
 from itertools import islice
 from pathlib import Path
 
-from toolbox.text import check
-
-from pdf_worker.inline import (
+from toolbox.blocks.inline import (
     END_ITALIC,
     ESTIMATED,
     ITALIC,
@@ -80,8 +78,10 @@ from pdf_worker.inline import (
     margin_ref,
     plain,
 )
+from toolbox.blocks.types import REF_RE, Block, Heading, ListItem, Note, Paragraph
+from toolbox.text import check
+
 from pdf_worker.margin_estimates import label_value, value_label
-from pdf_worker.structure import REF_RE, Block, Heading, ListItem, Note, Paragraph
 
 SPELL_LANGUAGES = tuple(check.config.LANGUAGES)
 WORD_KINDS = ("spelling", "chars")  # rows about a word: their decisions are recorded

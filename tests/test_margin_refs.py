@@ -4,11 +4,12 @@ import shutil
 
 import pymupdf
 import pytest
+from toolbox.blocks.inline import MarginRef, margin_ref, pieces, plain
+from toolbox.blocks.types import Heading, Metadata, Note, Paragraph
 
 from pdf_worker.convert import convert_pdf
 from pdf_worker.epub import write_epub
 from pdf_worker.footnotes import BodyLine
-from pdf_worker.inline import MarginRef, margin_ref, pieces, plain
 from pdf_worker.layout import DocumentProfile, Line
 from pdf_worker.margin_estimates import estimate_margin_refs, recover_margin_refs
 from pdf_worker.margin_refs import (
@@ -25,8 +26,7 @@ from pdf_worker.margin_refs import (
     scan_page,
 )
 from pdf_worker.ocr import tesseract_path
-from pdf_worker.output import Metadata
-from pdf_worker.structure import Heading, Note, Paragraph, _State
+from pdf_worker.structure import _State
 from pdf_worker.text_export import write_text
 from pdf_worker.typst_export import write_pdf
 

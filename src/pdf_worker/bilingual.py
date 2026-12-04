@@ -29,16 +29,15 @@ from difflib import SequenceMatcher
 from typing import TYPE_CHECKING
 
 import pymupdf
+from toolbox.blocks.inline import PAGE_MARK_RE, plain
 
 from pdf_worker.consensus import _union
-from pdf_worker.inline import PAGE_MARK_RE, plain
 from pdf_worker.margin_refs import has_bracketed
 from pdf_worker.mixed_script import _DPI, GREEK, _overlap, _tsv
 
 if TYPE_CHECKING:
     import numpy as np
-
-    from pdf_worker.structure import Block, Paragraph
+    from toolbox.blocks.types import Block, Paragraph
 
 WORDS_KEY = "PdfWorkerWords"
 _WORD_RE = re.compile(r"[^\W\d_]+")
@@ -151,7 +150,7 @@ def drop_greek(
     the book's ``language``. A paragraph with neither, between two Greek ones, is Greek
     read as Latin throughout ("av É KWV Tᰶ08E"): left out too. Page marks go on to the
     next block."""
-    from pdf_worker.structure import Heading, Note, Paragraph  # it imports layout, which imports us
+    from toolbox.blocks.types import Heading, Note, Paragraph  # it imports layout, which imports us
 
     if not is_bilingual:
         yield from blocks

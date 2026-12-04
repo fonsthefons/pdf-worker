@@ -1,5 +1,6 @@
-from pdf_worker.inline import page_mark, styled
-from pdf_worker.structure import Heading, Note, Paragraph
+from toolbox.blocks.inline import page_mark, styled
+from toolbox.blocks.types import Heading, Note, Paragraph
+
 from pdf_worker.tidy import curl_quotes, tidy
 
 

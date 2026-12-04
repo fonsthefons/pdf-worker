@@ -16,11 +16,9 @@ from collections.abc import Callable
 from http.server import HTTPServer
 from pathlib import Path
 
-import ai_client
 from toolbox.panel import http
 
-from pdf_worker import convert, inbox
-from pdf_worker import summarize as summ
+from pdf_worker import inbox
 from pdf_worker.errors import PdfWorkerError
 
 PAGE = Path(__file__).with_name("books.html")
@@ -29,8 +27,6 @@ KINDLE = ".kindle.epub"  # Send to Kindle's output in the book's file_outbox fol
 _URL_RE = re.compile(r"http://127\.0\.0\.1:\d+/")
 SIDE = ("review", "mark")  # Check words / Teach layout: a page of their own, not queued
 ACTIONS = (
-    "estimate",
-    "summarise",
     "prepare",
     "finish",
     "settle",
@@ -115,79 +111,8 @@ class Books:
                 and {"action": side["action"], "name": side["name"], "url": side["child"].url},
             }
 
-    def outline(self, name) -> dict:
-        """A drafted or finished book's outline and the Summarise view's choices; asks no
-        model."""
-        outline = self._outline(name)[1]
-        return {
-            "nodes": [
-                {
-                    "number": n.number,
-                    "title": n.title,
-                    "depth": n.depth,
-                    "words": n.words,
-                    "bold": len(n.bold),
-                }
-                for n in outline.nodes()
-            ],
-            "details": list(summ.DETAIL),
-            "ais": ai_client.choices(),
-            "formats": list(convert.FORMATS),
-            "default_formats": ["pdf", "md"],
-            "prompt": summ.SYSTEM,
-        }
-
-    def estimate(self, data: dict) -> dict:
-        """What ``summarize --check`` would say of the chosen summary: requests per level,
-        then requests, tokens, cost and why it can't be sent ("" if it can)."""
-        blocks, outline, nodes, level, opts, ai, prompt = self._summary(data)
-        cache = _cache(blocks)
-        nodes = nodes or summ.select(outline, [])
-        depth = max((n.depth for n in outline.nodes()), default=0)
-        reply = {
-            "levels": {
-                str(k): summ.estimate(outline, nodes, k, cache, **opts)
-                for k in [*range(depth + 1), "all"]
-            }
-        }
-        try:
-            chat = summ.RouteChat(ai) if ai else summ.ModelChat()
-            found = summ.check(
-                outline, nodes, level, chat, cache,
-                prompt=None if prompt == summ.SYSTEM else prompt, **opts,
-            )  # fmt: skip
-            limits, left = chat.limits(), chat.requests_left()
-        except (PdfWorkerError, ai_client.AIClientError) as exc:  # no key, no model up
-            return reply | {"blocked": str(exc)}
-        return reply | {
-            "requests": found.requests,
-            "prompt_tokens": found.prompt_tokens,
-            "answer_tokens": found.answer_tokens,
-            "biggest": found.biggest,
-            "cost": found.cost(limits),
-            "blocked": found.blocked(limits, left),
-        }
-
     def act(self, action: str, data: dict) -> dict:
         """Do a POSTed action; PdfWorkerError for a bad request."""
-        if action == "estimate":
-            return self.estimate(data)
-        if action == "summarise":
-            blocks, outline, nodes, level, opts, ai, prompt = self._summary(data)
-            formats = _formats(data.get("formats"), convert.FORMATS)
-            # Beyond the CLI's defaults: only the page's choices. --level/--detail are always
-            # sent (page defaults 0/normal = the CLI's); --to: the page's formats (CLI: pdf,md).
-            args = ["summarize", str(self.root / inbox.WORK / data["name"])]
-            for node in nodes:
-                args += ["--section", str(node.number)]
-            args += ["--level", str(level), "--detail", opts["detail"]]
-            if ai:
-                args += ["--ai", ai]
-            if opts["keep_bold"]:
-                args.append("--keep-bold")
-            if prompt != summ.SYSTEM:
-                args += ["--prompt", prompt]  # one argv item: never through a shell
-            return self._queue([(action, data["name"], [*args, "--to", ",".join(formats)])])
         listed = inbox.books(self.root)
 
         def book(stage: str, name) -> dict:
@@ -287,48 +212,6 @@ class Books:
     def _inbox(self, name: str) -> str:
         return str(self.root / inbox.INBOX / name)
 
-    def _outline(self, name) -> tuple[Path, summ.Outline]:
-        listed = inbox.books(self.root)
-        if name not in [b["name"] for b in listed["drafts"] + listed["done"]]:
-            raise PdfWorkerError(f"no draft or finished book named {name!r}")
-        folder = self.root / inbox.WORK / name
-        if not list(folder.glob(f"*{inbox.BLOCKS}")):  # books made before 2026-11-23 kept none
-            raise PdfWorkerError(
-                f"{name} was made before summaries were possible: press Rebuild first "
-                "(your word decisions are kept)."
-            )
-        blocks = summ.find_blocks(folder)
-        return blocks, summ.load_outline(blocks)
-
-    def _summary(self, data: dict) -> tuple:
-        """The Summarise view's choices, checked against the book's outline: (blocks file,
-        outline, chosen parts without those under another chosen one, level, options, AI,
-        prompt)."""
-        blocks, outline = self._outline(data.get("name"))
-        nodes = outline.nodes()
-        sections = data.get("sections") or []
-        if not isinstance(sections, list) or not all(
-            type(s) is int and 1 <= s <= len(nodes) for s in sections
-        ):
-            raise PdfWorkerError(f"sections must be part numbers from 1 to {len(nodes)}")
-        depth = max((n.depth for n in nodes), default=0)
-        level = data.get("level", 0)
-        if level != "all" and not (type(level) is int and 0 <= level <= depth):
-            raise PdfWorkerError(f"level must be 0 to {depth} or 'all'")
-        detail = data.get("detail", "normal")
-        if detail not in summ.DETAIL:
-            raise PdfWorkerError(f"length must be one of {', '.join(summ.DETAIL)}")
-        ai = data.get("ai") or None
-        if ai is not None and ai not in ai_client.choices():
-            raise PdfWorkerError(f"unknown AI {ai!r}")
-        prompt = data.get("prompt") or summ.SYSTEM
-        if not isinstance(prompt, str):
-            raise PdfWorkerError("the instructions must be text")
-        ticked = set(sections)
-        chosen = summ.select(outline, sorted(ticked)) if ticked else []  # as the CLI picks
-        opts = {"lang": None, "detail": detail, "keep_bold": data.get("keep_bold") is True}
-        return blocks, outline, chosen, level, opts, ai, prompt
-
     def _queue(self, jobs: list[tuple[str, str, list[str]]]) -> dict:
         with self.changed:
             busy = {j["name"] for j in self.jobs if j["state"] in ("queued", "running")}
@@ -395,11 +278,6 @@ def _formats(formats, allowed) -> list[str]:
     return formats
 
 
-def _cache(blocks: Path) -> Path:
-    """The summaries cache ``summarize`` keeps beside the blocks file."""
-    return blocks.with_name(blocks.name[: -len(inbox.BLOCKS)] + ".summaries.json")
-
-
 def _public(job: dict) -> dict:
     return {"action": job["action"], "name": job["name"], "state": job["state"]}
 
@@ -411,9 +289,6 @@ def serve(books: Books, port: int = 0) -> HTTPServer:
 
     def show(req):
         req.reply(page, "text/html; charset=utf-8")
-
-    def outline(req):
-        req.json(books.outline(req.query.get("name", [""])[0]))
 
     def post(action):
         def run(req):
@@ -437,6 +312,5 @@ def serve(books: Books, port: int = 0) -> HTTPServer:
         "GET /index.html": show,
         "GET /books.json": lambda req: req.json(books.books()),
         "GET /jobs.json": lambda req: req.json(books.jobs_json()),
-        "GET /outline.json": outline,
     } | {f"POST /{action}": post(action) for action in ACTIONS}
     return http.serve({key: guarded(route) for key, route in routes.items()}, port)

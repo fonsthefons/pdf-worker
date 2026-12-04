@@ -3,9 +3,9 @@ don't start at (0, 0), odd space sizes, margin marks, soft hyphens, dialogue."""
 
 import pymupdf
 import pytest
+from toolbox.blocks.inline import margin_ref
 
 from pdf_worker.footnotes import BodyLine
-from pdf_worker.inline import margin_ref
 from pdf_worker.layout import Line, ink_bbox
 from pdf_worker.margins import _trim_edge_marks
 from pdf_worker.ocr_check import assess_text_layer

@@ -16,14 +16,14 @@ from pathlib import Path
 
 import pymupdf
 import typst
+from toolbox.blocks.types import Block, Metadata, Note, Paragraph
 
 from pdf_worker.cover import translated_by
 from pdf_worker.docx_export import pandoc_path
 from pdf_worker.epub import _notes_title
 from pdf_worker.errors import PdfWorkerError
 from pdf_worker.markdown_export import write_markdown
-from pdf_worker.output import Metadata, WriteStats
-from pdf_worker.structure import Block, Note, Paragraph
+from pdf_worker.output import WriteStats
 
 TEMPLATE = Path(__file__).parent / "typst" / "book.typ"
 _CONF = "#show: doc => conf("

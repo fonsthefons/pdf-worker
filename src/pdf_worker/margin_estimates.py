@@ -13,9 +13,10 @@ from collections.abc import Iterable, Iterator
 from dataclasses import replace
 from itertools import pairwise
 
-from pdf_worker.inline import ESTIMATED, MARGIN_REF_RE, margin_ref, plain
+from toolbox.blocks.inline import ESTIMATED, MARGIN_REF_RE, margin_ref, plain
+from toolbox.blocks.types import Block, Heading, Paragraph
+
 from pdf_worker.margin_refs import OCR_DIGITS
-from pdf_worker.structure import Block, Heading, Paragraph
 
 _LABEL_RE = re.compile(r"(\d+)([a-e])")
 _MAX_MISSING = 10  # more labels than this lost in a row: the anchors are suspect

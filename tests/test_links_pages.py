@@ -5,9 +5,9 @@ import zipfile
 
 import pymupdf
 import pytest
+from toolbox.blocks.inline import page_mark, plain
 
 from pdf_worker.convert import convert_pdf
-from pdf_worker.inline import page_mark, plain
 from pdf_worker.structure import join_lines
 
 EPUBCHECK = shutil.which("epubcheck") or shutil.which("/opt/homebrew/bin/epubcheck")

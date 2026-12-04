@@ -24,9 +24,7 @@ from datetime import UTC, datetime
 from itertools import pairwise
 from pathlib import Path
 
-from pdf_worker.footnotes import display_marker
-from pdf_worker.index_links import parse_word_target, word_keys
-from pdf_worker.inline import (
+from toolbox.blocks.inline import (
     CONTENTS_TARGET,
     ESTIMATED,
     LINE_BREAK,
@@ -40,19 +38,23 @@ from pdf_worker.inline import (
     pieces,
     plain,
 )
-from pdf_worker.output import Metadata, WriteStats
-from pdf_worker.structure import (
+from toolbox.blocks.types import (
     REF_RE,
     Block,
     Gloss,
     Heading,
     Image,
     ListItem,
+    Metadata,
     Note,
     Paragraph,
     SectionStart,
     Table,
 )
+
+from pdf_worker.footnotes import display_marker
+from pdf_worker.index_links import parse_word_target, word_keys
+from pdf_worker.output import WriteStats
 
 # Start a new chapter file at a heading once the current one has this much text, and
 # force one at a paragraph boundary when it grows past the hard limit (Kindle prefers

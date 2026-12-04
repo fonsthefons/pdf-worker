@@ -1,4 +1,4 @@
-"""Compare two blocks files (``pdf_worker.blocks_file``), streaming both.
+"""Compare two blocks files (``toolbox.blocks.file``), streaming both.
 
 Prints each heading whose level changed (PDF page, old -> new, text), then every other
 difference: their count and the first 20. Exit 1 when anything but a heading's
@@ -13,10 +13,9 @@ import sys
 from itertools import zip_longest
 from pathlib import Path
 
-from pdf_worker.blocks_file import write_blocks
-from pdf_worker.inline import plain
-from pdf_worker.output import Metadata
-from pdf_worker.structure import Heading, Paragraph
+from toolbox.blocks.file import write_blocks
+from toolbox.blocks.inline import plain
+from toolbox.blocks.types import Heading, Metadata, Paragraph
 
 ROOT = Path(__file__).resolve().parent.parent
 _LEVEL_FIELDS = ("level", "source")

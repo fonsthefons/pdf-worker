@@ -125,8 +125,9 @@ def test_server_shows_the_page_and_hands_over_the_decisions():
     try:
         with urllib.request.urlopen(base + "/") as response:
             assert response.read() == b"<p>page</p>"
-        post = urllib.request.Request(base + "/decisions.tsv", data=b"id\taction\n1\tignore\n",
-            headers={"Origin": base})
+        post = urllib.request.Request(
+            base + "/decisions.tsv", data=b"id\taction\n1\tignore\n", headers={"Origin": base}
+        )
         with urllib.request.urlopen(post) as response:
             assert response.read() == b"Saved 1"
         assert got == ["id\taction\n1\tignore\n"]

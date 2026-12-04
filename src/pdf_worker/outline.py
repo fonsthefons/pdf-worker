@@ -16,10 +16,11 @@ level) and no heading has marks or tags. The levels set here then close their ga
 from collections.abc import Iterable, Iterator
 from dataclasses import replace
 
+from toolbox.blocks.inline import plain
+from toolbox.blocks.types import Block, Heading
+
 from pdf_worker.epub import _entry_key, _names
 from pdf_worker.heading_levels import heading_key, rank_headings
-from pdf_worker.inline import plain
-from pdf_worker.structure import Block, Heading
 
 KEPT = ("marks", "tags")
 _MAX_LEVEL = 6

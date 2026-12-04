@@ -1,9 +1,10 @@
 from dataclasses import replace
 
+from toolbox.blocks.inline import margin_ref, page_mark, plain, styled
+from toolbox.blocks.types import Heading, Note, Paragraph
+
 from pdf_worker.fixes import Fix, Review, default_fixes_path, read_fixes, write_fixes
-from pdf_worker.inline import margin_ref, page_mark, plain, styled
 from pdf_worker.review import open_rows
-from pdf_worker.structure import Heading, Note, Paragraph
 
 
 def _book():

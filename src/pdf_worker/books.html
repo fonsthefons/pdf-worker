@@ -19,33 +19,12 @@
   #status.error { background: #fdd; color: #900; }
   pre { margin: 4px 0; padding: 4px; max-height: 300px; overflow: auto; background: #f4f4f4; border: 1px solid #ddd; white-space: pre-wrap; }
   ul { margin: 2px 0; padding-left: 16px; }
-  #summary { padding: 6px; margin: 6px 0; border: 1px solid #99b; border-radius: 3px; background: #f6f6ff; }
-  #tree { max-height: 300px; overflow: auto; background: #fff; border: 1px solid #ddd; padding: 2px 4px; }
-  #tree label { display: block; }
-  .paid { color: #c00; }
-  .blocked { color: #900; }
-  textarea { width: 100%; height: 150px; font: inherit; }
 </style>
 </head>
 <body>
 <h1>Books</h1>
 <div class="muted" id="folder"></div>
 <div id="status"></div>
-
-<div id="summary" hidden>
-  <div class="row"><span class="name" id="s-name"></span><button id="s-close">Close</button></div>
-  <div class="muted">Tick parts to summarise (none: the whole book; a part covers its sub-parts).</div>
-  <div id="tree"></div>
-  <div class="row">
-    <label>Depth <select id="s-level"></select></label>
-    <label>Length <select id="s-detail"></select></label>
-    <label><input type="checkbox" id="s-bold"> Keep bold phrases</label>
-    <label>AI <select id="s-ai"></select></label>
-  </div>
-  <div class="row" id="s-formats"></div>
-  <details><summary>Instructions</summary><textarea id="s-prompt"></textarea></details>
-  <div class="row"><span id="s-estimate"></span><button id="s-send" disabled>Send</button></div>
-</div>
 
 <h2>Inbox</h2>
 <div id="new"></div>
@@ -107,96 +86,6 @@ function openSide(action, name) {
                             (e) => { tab.close(); say(e.message, true); });
 }
 
-// The Summarise view: the outline with a box per part, the choices, and what would be sent.
-let summaryName = null, estimateTimer = null, estimateRun = 0;
-
-async function summarise(name) {
-  const response = await fetch("/outline.json?name=" + encodeURIComponent(name));
-  const info = await response.json();
-  if (info.error) return say(info.error, true);
-  summaryName = name;
-  $("s-name").textContent = `Summarise ${name}`;
-  $("tree").replaceChildren(...info.nodes.map((n) => {
-    const box = el("input", {type: "checkbox", value: n.number, className: "part", onchange: changed});
-    box.dataset.depth = n.depth;
-    return el("label", {style: `padding-left: ${(n.depth - 1) * 16}px`}, box, ` ${n.number}. ${n.title} `,
-      el("span", {className: "muted", textContent: `(${n.words} words${n.bold ? `, ${n.bold} bold` : ""})`}));
-  }));
-  const depth = Math.max(0, ...info.nodes.map((n) => n.depth));
-  $("s-level").replaceChildren(...[...Array(depth + 1).keys(), "all"].map((k) =>
-    el("option", {value: k, textContent: `Depth ${k}`})));
-  $("s-detail").replaceChildren(...info.details.map((d) =>
-    el("option", {value: d, textContent: d, selected: d === "normal"})));
-  $("s-ai").replaceChildren(el("option", {value: "", textContent: "Auto (free models)"}),
-    ...Object.entries(info.ais).map(([ai, note]) =>
-      el("option", {value: ai, textContent: note ? `${ai} (${note})` : ai, className: note ? "paid" : ""})));
-  $("s-formats").replaceChildren("Formats:", ...info.formats.map((f) => el("label", {},
-    el("input", {type: "checkbox", value: f, checked: info.default_formats.includes(f), onchange: changed}), " " + f)));
-  $("s-prompt").value = info.prompt;
-  $("summary").hidden = false;
-  changed();
-}
-
-// A ticked part covers its sub-parts: they show ticked and can't be changed.
-function syncTree() {
-  const open = [];
-  for (const box of $("tree").querySelectorAll(".part")) {
-    const depth = +box.dataset.depth;
-    while (open.length && open[open.length - 1].depth >= depth) open.pop();
-    if (open.some((p) => p.on)) { box.checked = true; box.disabled = true; }
-    else if (box.disabled) { box.checked = false; box.disabled = false; }
-    open.push({depth, on: box.checked && !box.disabled});
-  }
-}
-
-function summaryChoices() {
-  const level = $("s-level").value;
-  return {
-    name: summaryName,
-    sections: [...$("tree").querySelectorAll(".part:checked:not(:disabled)")].map((b) => +b.value),
-    level: level === "all" ? level : +level,
-    detail: $("s-detail").value,
-    keep_bold: $("s-bold").checked,
-    ai: $("s-ai").value,
-    prompt: $("s-prompt").value,
-    formats: [...$("s-formats").querySelectorAll("input:checked")].map((i) => i.value),
-  };
-}
-
-function changed() {
-  syncTree();
-  $("s-send").disabled = true;
-  clearTimeout(estimateTimer);
-  estimateTimer = setTimeout(estimate, 400);
-}
-
-async function estimate() {
-  const run = ++estimateRun;
-  $("s-estimate").textContent = "Counting...";
-  $("s-estimate").className = "";
-  let reply;
-  try { reply = await post("estimate", summaryChoices()); }
-  catch (e) { if (run === estimateRun) { $("s-estimate").textContent = e.message; $("s-estimate").className = "blocked"; } return; }
-  if (run !== estimateRun) return;  // a later change is being counted
-  for (const option of $("s-level").options) {
-    option.textContent = `Depth ${option.value}: ${reply.levels[option.value]} summaries`;
-  }
-  const cost = reply.cost;
-  const price = cost === 0 ? "free" : cost == null ? "cost unknown"
-    : cost >= 0.0001 ? `about $${cost.toFixed(4)}` : "under $0.0001";
-  let text = reply.requests === undefined ? "" : `${reply.requests} requests, about ${reply.prompt_tokens} prompt + `
-    + `${reply.answer_tokens} answer tokens, the largest ${reply.biggest}; ${price}.`;
-  if (reply.blocked) text += ` Can't send: ${reply.blocked}`;
-  $("s-estimate").textContent = text;
-  $("s-estimate").className = reply.blocked ? "blocked" : "";
-  $("s-send").disabled = Boolean(reply.blocked) || !summaryChoices().formats.length;
-}
-
-$("s-level").onchange = $("s-detail").onchange = $("s-bold").onchange = $("s-ai").onchange = changed;
-$("s-prompt").oninput = changed;
-$("s-close").onclick = () => { $("summary").hidden = true; summaryName = null; };
-$("s-send").onclick = () => queue("summarise", summaryChoices());
-
 function stateOf(name) {
   const job = states[name];
   return job ? el("span", {className: "state " + job.state, textContent: `${job.action}: ${job.state}`}) : "";
@@ -240,8 +129,7 @@ async function refresh() {
         button("Check words", () => openSide("review", b.name)),
         button("Teach layout", () => openSide("mark", b.name)),
         reportButton(b),
-        button("Finish", () => queue("finish", {name: b.name})),
-        button("Summarise", () => summarise(b.name))));
+        button("Finish", () => queue("finish", {name: b.name}))));
   }));
   if (!books.drafts.length) $("drafts").textContent = "No drafts.";
   $("done").replaceChildren(...books.done.map(doneBook));
@@ -272,7 +160,6 @@ function doneBook(b) {
     parts.push(el("div", {className: "row"}, el("span", {textContent: `Grade ${b.grade}`}), reportButton(b)));
   }
   parts.push(el("div", {className: "row"},
-    button("Summarise", () => summarise(b.name)),
     button("Send to Kindle", () => queue("kindle", {name: b.name})),
     button("Reopen", () => post("reopen", {name: b.name}).then(refresh, (e) => say(e.message, true)))));
   return el("div", {className: "book"}, ...parts);

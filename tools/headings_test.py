@@ -40,7 +40,7 @@ _NUMBER_RE = re.compile(r"^(?:\d{1,3}|[ivxlc]{1,6})$")
 FOUND, CORRECT = 0.6, 0.8
 
 
-# Not toolbox.text.normalize: NFKD and any non-alphanumeric becomes a space, to match headings loosely.
+# Not toolbox.text.normalize: NFKD, any non-alphanumeric becomes a space (loose heading match).
 def _norm(text: str) -> str:
     text = unicodedata.normalize("NFKD", text.lower())
     text = "".join(c if c.isalnum() else " " for c in text if not unicodedata.combining(c))
@@ -146,13 +146,15 @@ def score(out: Path, tests: Path = TESTS) -> None:
 def run(out: Path, tests: Path = TESTS) -> None:
     # The layout model's rows, cached as regression.py caches them.
     os.environ.setdefault("PDF_WORKER_PADDLE_CACHE", str(ROOT / "scratch" / "paddle-home"))
+    from toolbox.blocks.inline import plain
+    from toolbox.blocks.types import Heading
+
     from pdf_worker import font_sizes, glued_refs
     from pdf_worker.convert import guess_language
     from pdf_worker.document import open_pdf
-    from pdf_worker.inline import plain
     from pdf_worker.layout import analyze_document
     from pdf_worker.paddle_ocr import layout_pages
-    from pdf_worker.structure import Heading, iter_blocks
+    from pdf_worker.structure import iter_blocks
     from pdf_worker.tidy import tidy
 
     out.mkdir(parents=True, exist_ok=True)

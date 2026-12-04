@@ -14,9 +14,10 @@ import zipfile
 from collections.abc import Iterable
 from pathlib import Path
 
+from toolbox.blocks.types import Block, Metadata
+
 from pdf_worker.epub import _CSS, write_epub
-from pdf_worker.output import Metadata, WriteStats
-from pdf_worker.structure import Block
+from pdf_worker.output import WriteStats
 
 _BODY_RE = re.compile(r"<body[^>]*>(.*)</body>", re.DOTALL)
 _HREF_RE = re.compile(r'href="(c\d{3}|notes)\.xhtml(#[^"]*)?"')

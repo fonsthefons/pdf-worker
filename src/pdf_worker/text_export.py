@@ -10,20 +10,22 @@ import tempfile
 from collections.abc import Iterable
 from pathlib import Path
 
-from pdf_worker.footnotes import display_marker
-from pdf_worker.inline import MARGIN_REF_RE, plain
-from pdf_worker.output import Metadata, WriteStats
-from pdf_worker.structure import (
+from toolbox.blocks.inline import MARGIN_REF_RE, plain
+from toolbox.blocks.types import (
     REF_RE,
     Block,
     Gloss,
     Heading,
     Image,
     ListItem,
+    Metadata,
     Note,
     Paragraph,
     Table,
 )
+
+from pdf_worker.footnotes import display_marker
+from pdf_worker.output import WriteStats
 
 
 def write_text(blocks: Iterable[Block], output_path: Path, meta: Metadata) -> WriteStats:

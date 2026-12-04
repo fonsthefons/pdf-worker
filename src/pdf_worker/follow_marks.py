@@ -12,12 +12,12 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Iterator
 
 import pymupdf
+from toolbox.blocks.inline import LEADING_PAGE_MARKS_RE, PageMark, pieces
+from toolbox.blocks.types import Block, SectionStart
 
 from pdf_worker import marks
-from pdf_worker.inline import LEADING_PAGE_MARKS_RE, PageMark, pieces
 from pdf_worker.layout import page_lines
 from pdf_worker.marks import FURNITURE_KINDS
-from pdf_worker.structure import Block, SectionStart
 from pdf_worker.style_sheet import PLACE_KINDS, Label, PageLines, classify, key, measure
 
 TITLE_LABELS = ("doc_title", "paragraph_title")  # the layout model's headings

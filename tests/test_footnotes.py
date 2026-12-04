@@ -1,9 +1,9 @@
 import pymupdf
+from toolbox.blocks.file import read_blocks
+from toolbox.blocks.types import Note
 
-from pdf_worker.blocks_file import read_blocks
 from pdf_worker.cli import main
 from pdf_worker.convert import convert_pdf
-from pdf_worker.structure import Note
 from pdf_worker.text_extraction import extract_text_to_file, iter_page_texts
 
 BODY = 11

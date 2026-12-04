@@ -49,9 +49,8 @@ from itertools import combinations
 from pathlib import Path
 from xml.etree import ElementTree
 
-from toolbox.text.align import pairs
-
 from regression import _blocks, _write_atomic
+from toolbox.text.align import pairs
 
 ROOT = Path(__file__).resolve().parent.parent
 BODY, HEADING, NOTE = 0, 1, 2

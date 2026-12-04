@@ -2,12 +2,13 @@ import re
 import zipfile
 from pathlib import Path
 
+from toolbox.blocks.inline import BOLD, END_BOLD
+from toolbox.blocks.types import ListItem, Metadata, Note, Paragraph
+
 from pdf_worker.drop_notes import drop_notes
 from pdf_worker.epub import write_epub
-from pdf_worker.inline import BOLD, END_BOLD
 from pdf_worker.markdown_export import write_markdown
-from pdf_worker.output import Metadata
-from pdf_worker.structure import ListItem, Note, Paragraph, cut_label
+from pdf_worker.structure import cut_label
 from pdf_worker.text_export import write_text
 
 BLOCKS = [

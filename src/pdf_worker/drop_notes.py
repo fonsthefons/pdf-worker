@@ -7,16 +7,7 @@ notes (an endnotes chapter, "NOTAS", and its per-chapter subheadings) go with th
 from collections.abc import Iterable, Iterator
 from dataclasses import replace
 
-from pdf_worker.structure import (
-    REF_RE,
-    Block,
-    Gloss,
-    Heading,
-    ListItem,
-    Note,
-    Paragraph,
-    Table,
-)
+from toolbox.blocks.types import REF_RE, Block, Gloss, Heading, ListItem, Note, Paragraph, Table
 
 
 def drop_notes(blocks: Iterable[Block]) -> Iterator[Block]:

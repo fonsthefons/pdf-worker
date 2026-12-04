@@ -4,12 +4,11 @@ import zipfile
 
 import pymupdf
 import pytest
+from toolbox.blocks.types import Metadata, Note, Paragraph
 
 from pdf_worker.cli import main
 from pdf_worker.convert import convert_pdf, default_output_path
 from pdf_worker.epub import write_epub
-from pdf_worker.output import Metadata
-from pdf_worker.structure import Note, Paragraph
 
 BODY = 11
 NOTE = 8

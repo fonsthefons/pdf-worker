@@ -646,7 +646,7 @@ def _build(original: Path, stem: str, pdf: Path, folder: Path, say, on_step, set
     """Write the book's formats into ``folder``; return the EPUB's report. The EPUB is
     always made (the report counts its words): in the work folder when not asked for.
     The book is built once; its structure is kept as ``<stem>.blocks.jsonl`` in the work
-    folder (``pdf_worker.blocks_file``)."""
+    folder (``toolbox.blocks.file``)."""
     rows = None
     if (pdf.parent / PADDLE_MARK).exists():
         from pdf_worker.paddle_ocr import paddle_pages

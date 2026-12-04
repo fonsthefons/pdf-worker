@@ -6,15 +6,14 @@ import zipfile
 import pymupdf
 from test_endnotes import _book as _chapter_notes_book
 from test_follow_marks import BODY, TEXT, _body, _convert, _rect
+from toolbox.blocks.inline import is_contents_entry, page_mark, plain
+from toolbox.blocks.types import Heading, Metadata, Note, Paragraph, SectionStart
 
 from pdf_worker import follow_marks, marks
 from pdf_worker.convert import convert_pdf
 from pdf_worker.epub import write_epub
-from pdf_worker.inline import is_contents_entry, page_mark, plain
 from pdf_worker.layout import page_lines
 from pdf_worker.marks import Mark, Section
-from pdf_worker.output import Metadata
-from pdf_worker.structure import Heading, Note, Paragraph, SectionStart
 
 
 def _save(pdf, found=(), sections=(), notes=None) -> None:

@@ -9,13 +9,9 @@ import urllib.request
 from pathlib import Path
 
 import pytest
-from test_summarize import example_tree
 
 from pdf_worker import books_page, inbox
-from pdf_worker import summarize as summ
-from pdf_worker.blocks_file import write_blocks
 from pdf_worker.errors import PdfWorkerError
-from pdf_worker.output import Metadata
 
 
 class FakeChild:
@@ -212,15 +208,6 @@ def test_page_script_parses(tmp_path):
     assert checked.returncode == 0, checked.stderr
 
 
-# Summarise: d.pdf's work folder holds example_tree's blocks, numbered
-# 1 "1 Uno" > 2-4; 5 "2 Dos" > 6 "2.1 D" > 7, 8.
-@pytest.fixture
-def drafted(folder):
-    blocks = folder / inbox.WORK / "d.pdf" / f"d{inbox.BLOCKS}"
-    write_blocks(example_tree(), Metadata("El libro", language="es"), blocks)
-    return folder
-
-
 def test_a_finished_books_open_words_can_be_checked_and_rebuilt(books, folder, monkeypatch):
     shown = []
     monkeypatch.setattr(books_page.subprocess, "run", lambda args, **kw: shown.append(args))
@@ -245,110 +232,6 @@ def test_a_finished_books_open_words_can_be_checked_and_rebuilt(books, folder, m
     assert (root / inbox.INBOX / "c.pdf").exists()
     assert books.jobs[-1]["args"] == ["process", str(root / inbox.INBOX / "c.pdf"), "--finish"]
     assert books.side is None  # its review page is closed first
-
-
-def test_old_books_without_blocks_say_how_to_summarise(books):
-    with pytest.raises(PdfWorkerError, match="press Rebuild first"):
-        books.outline("c.pdf")  # finished, no work folder blocks
-
-
-class EstimateChat:
-    left = 100
-
-    def __init__(self, model=None):
-        pass
-
-    def context_words(self):
-        return summ.CEILING_WORDS
-
-    def limits(self):
-        return [{"provider": "openrouter", "model": "m:free", "context": None, "price": (0, 0)}]
-
-    def requests_left(self):
-        return self.left
-
-
-def test_outline_json_lists_the_parts(books, drafted):
-    server = books_page.serve(books, 0)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    base = f"http://127.0.0.1:{server.server_address[1]}"
-    try:
-        with urllib.request.urlopen(base + "/outline.json?name=d.pdf") as response:
-            outline = json.load(response)
-        with pytest.raises(urllib.error.HTTPError) as refused:
-            urllib.request.urlopen(base + "/outline.json?name=a.pdf")  # not prepared
-        assert refused.value.code == 400
-    finally:
-        server.shutdown()
-        server.server_close()
-    assert outline["nodes"][:2] == [
-        {"number": 1, "title": "1 Uno", "depth": 1, "words": 300, "bold": 0},
-        {"number": 2, "title": "1.1 A", "depth": 2, "words": 100, "bold": 0},
-    ]
-    assert [n["depth"] for n in outline["nodes"]] == [1, 2, 2, 2, 1, 2, 3, 3]
-    assert outline["prompt"] == summ.SYSTEM and "brief" in outline["details"]
-
-
-def test_estimate_for_a_selection(books, drafted, monkeypatch):
-    monkeypatch.setattr(summ, "ModelChat", EstimateChat)
-    got = books.act("estimate", {"name": "d.pdf", "sections": [6], "level": 1})
-    assert got["levels"] == {"0": 2, "1": 2, "2": 2, "3": 4, "all": 4}  # with retries
-    assert got["requests"] == 1 and got["cost"] == 0 and got["blocked"] == ""
-    assert got["prompt_tokens"] > 0
-    monkeypatch.setattr(EstimateChat, "left", 0)
-    assert "left today" in books.act("estimate", {"name": "d.pdf"})["blocked"]
-
-
-def test_summarise_queues_argv_from_the_ticked_parts(books, drafted):
-    books.act(
-        "summarise",
-        {"name": "d.pdf", "sections": [7, 2, 1, 5, 6], "level": "all", "detail": "brief",
-         "keep_bold": True, "prompt": "Short; $(rm -rf ~)", "formats": ["md"]},
-    )  # fmt: skip
-    until(lambda: books.started)
-    assert books.started[0].args == [
-        "summarize", str(drafted.resolve() / inbox.WORK / "d.pdf"),
-        "--section", "1", "--section", "5", "--level", "all", "--detail", "brief",
-        "--keep-bold", "--prompt", "Short; $(rm -rf ~)", "--to", "md",
-    ]  # fmt: skip
-
-
-def test_summarise_argv_gives_what_the_cli_typed_by_hand_gives(books, drafted, monkeypatch):
-    from types import SimpleNamespace
-
-    from test_summarize import FakeChat
-
-    from pdf_worker.cli import main
-
-    class Chat(FakeChat, EstimateChat):
-        client, notes, answered = SimpleNamespace(key="k"), [], {}
-
-        def __init__(self, model=None):
-            FakeChat.__init__(self)
-
-    monkeypatch.setattr(summ, "ModelChat", Chat)
-    # Part 2 is under part 1: the page sends only 1.
-    books.act("summarise", {"name": "d.pdf", "sections": [1, 2], "formats": ["md"]})
-    until(lambda: books.started)
-    assert main(books.started[0].args) == 0
-    page = {p.name: p.read_text() for p in (drafted / inbox.OUTBOX / "d").glob("*.md")}
-
-    work, by_hand = str(drafted / inbox.WORK / "d.pdf"), drafted / "by-hand"
-    args = ["summarize", work, "--section", "1", "--section", "2", "--to", "md", "--fresh"]
-    assert main([*args, "--out-dir", str(by_hand)]) == 0
-    assert page and page == {p.name: p.read_text() for p in by_hand.glob("*.md")}
-
-
-def test_summarise_refuses_bad_choices(books, drafted):
-    good = {"name": "d.pdf", "formats": ["md"]}
-    for bad in [
-        {"sections": [0]}, {"sections": [9]}, {"sections": ["1"]}, {"sections": [True]},
-        {"level": 4}, {"level": "2"}, {"detail": "huge"}, {"ai": "nobody"},
-        {"formats": ["exe"]}, {"name": "a.pdf"},
-    ]:  # fmt: skip
-        with pytest.raises(PdfWorkerError):
-            books.act("summarise", good | bad)
-    assert not books.jobs
 
 
 def test_done_lists_its_folder_and_opens_it(books, folder, monkeypatch):

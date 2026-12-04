@@ -17,12 +17,12 @@ import re
 from collections.abc import Iterable, Iterator
 from dataclasses import replace
 
-from pdf_worker.inline import END_BOLD, END_ITALIC, STYLE_RE, plain
-from pdf_worker.structure import Block, Gloss, Heading, ListItem, Note, Paragraph
+from toolbox.blocks.inline import END_BOLD, END_ITALIC, STYLE_RE, plain
+from toolbox.blocks.types import Block, Gloss, Heading, ListItem, Note, Paragraph
 
 _APOSTROPHE_RE = re.compile(r"(?<=\w)'(?=\w)")
 # A quote opens at the start or after a space, an opening bracket, a dash or a marker
-# (``pdf_worker.inline``: private-use characters).
+# (``toolbox.blocks.inline``: private-use characters).
 _OPENS = "(?:^|(?<=[\\s(\\[{—–«¿¡-]))"
 _OPENS += f"(?<![{END_ITALIC}{END_BOLD}])"  # not after the end of an italic word
 _OPEN_DOUBLE_RE = re.compile(_OPENS + '"')
