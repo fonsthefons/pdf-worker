@@ -1,10 +1,10 @@
 import zipfile
 
+from toolbox.blocks.inline import END_ITALIC, ITALIC, plain, styled
+from toolbox.blocks.types import Metadata, Paragraph
+
 from pdf_worker.epub import write_epub
-from pdf_worker.inline import END_ITALIC, ITALIC, plain, styled
 from pdf_worker.markdown_export import render_markdown
-from pdf_worker.output import Metadata
-from pdf_worker.structure import Paragraph
 from pdf_worker.styles import apply_layer, markdown_italics, span_text
 
 IT = 2  # MuPDF's italic span flag

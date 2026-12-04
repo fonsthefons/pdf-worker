@@ -1,10 +1,10 @@
 import pymupdf
+from toolbox.blocks.file import read_blocks
+from toolbox.blocks.inline import plain
+from toolbox.blocks.types import Heading, Note, Paragraph
 
 from pdf_worker import outline
-from pdf_worker.blocks_file import read_blocks
 from pdf_worker.convert import convert_pdf
-from pdf_worker.inline import plain
-from pdf_worker.structure import Heading, Note, Paragraph
 
 
 def _levels(blocks, bookmarks=(), marked=False):

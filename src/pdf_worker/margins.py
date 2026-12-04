@@ -11,8 +11,9 @@ import statistics
 from collections import Counter
 from dataclasses import dataclass, replace
 
+from toolbox.blocks.inline import CELL, ITEM_RE, LEADING_PAGE_MARKS_RE, STYLE_RE, margin_ref
+
 from pdf_worker.footnotes import BodyLine
-from pdf_worker.inline import CELL, ITEM_RE, LEADING_PAGE_MARKS_RE, STYLE_RE, margin_ref
 from pdf_worker.layout import Line, ink_bbox
 from pdf_worker.margin_refs import LONG_LINE_SHARE, UNREADABLE, is_mark
 

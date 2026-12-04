@@ -8,12 +8,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pymupdf
+from toolbox.text.normalize import token as normalize
 
 from pdf_worker.document import open_pdf
 from pdf_worker.ebook_to_pdf import ebook_to_pdf
 from pdf_worker.errors import PdfOpenError, PdfWorkerError
 from pdf_worker.kindle_positions import Highlight, read_kindle_db
-from toolbox.text.normalize import token as normalize
 
 EBOOK_SUFFIXES = {".epub", ".fb2", ".mobi"}
 FUZZY_MIN = 8  # tokens; shorter highlights must match exactly

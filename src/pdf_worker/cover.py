@@ -8,9 +8,9 @@ from collections.abc import Iterable
 from html import escape
 
 import pymupdf
+from toolbox.blocks.types import Metadata
 
 from pdf_worker.images import render_cover
-from pdf_worker.output import Metadata
 
 PAGE = pymupdf.paper_rect("a5")
 _CSS = """\

@@ -20,8 +20,8 @@ import re
 from dataclasses import dataclass, replace
 
 import pymupdf
+from toolbox.blocks.inline import margin_ref
 
-from pdf_worker.inline import margin_ref
 from pdf_worker.layout import (
     LOOSE_NOTE_MARK_RE,
     NOTE_MARK_RE,

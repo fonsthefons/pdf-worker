@@ -19,8 +19,8 @@ import unicodedata
 from collections.abc import Iterable, Iterator
 from dataclasses import replace
 
-from pdf_worker.inline import plain
-from pdf_worker.structure import REF_RE, Block, Heading
+from toolbox.blocks.inline import plain
+from toolbox.blocks.types import REF_RE, Block, Heading
 
 # Division words, highest rank first; the words of one rank are one division in Spanish
 # and English.

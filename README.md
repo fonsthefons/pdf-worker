@@ -31,14 +31,14 @@ then follows them.
 
 ## Browser page
 
-`./ui.sh` opens the main commands as task cards in a browser page (Books, summarise pasted text,
+`./ui.sh` opens the main commands as task cards in a browser page (Books,
 find a book). It uses the sibling repo `../toolbox`, which `./install.sh`
 clones; the tasks are in `ui.json`, and `tests/test_ui_tasks.py` keeps them in step with the CLI.
 
 The **Books** card opens `pdf-worker books`, one local page with three lists:
 - **Inbox:** tick books, choose formats and press *Prepare selected*. Each book gets OCR and a draft, one at a time. For scans, "AI fixes doubtful words" is on by default.
 - **Drafts:** each shows "N words to check · M pages with odd layout". *AI fix words* runs `pdf-worker settle` on the open words with no rebuild. *Check words* opens the review page and *Teach layout* opens the mark page. *Finish* runs `process FILE --finish`. A book with nothing to check finishes on its own.
-- **Done:** the book's folder (*Open folder*) and outputs (Show in Finder), its grade and *Report*, *Summarise*, *Send to Kindle* and *Reopen*. A born-digital book is finished with its spelling words still open; they show as "N words you may check (optional)" with *AI fix words* and *Check words*, and *Rebuild* (`process FILE --finish` after reopening) makes the files again with the decisions (bold once decisions are saved since the build). *Summarise* shows the outline to tick parts, a depth picker with its request counts, and a live cost check before Send.
+- **Done:** the book's folder (*Open folder*) and outputs (Show in Finder), its grade and *Report*, *Send to Kindle* and *Reopen*. A born-digital book is finished with its spelling words still open; they show as "N words you may check (optional)" with *AI fix words* and *Check words*, and *Rebuild* (`process FILE --finish` after reopening) makes the files again with the decisions (bold once decisions are saved since the build). *Summarise* shows the outline to tick parts, a depth picker with its request counts, and a live cost check before Send.
 
 ## Setup
 
@@ -325,8 +325,8 @@ The steps of a book:
    are kept in `file_work/<book>/`.
 3. Build: a book with words to check goes to `file_outbox/<book>/drafts`.
 4. Review the words (`process` offers it), then run `process` again.
-5. Done: the EPUB and PDF are in the book's folder, `file_outbox/<book>/` (its summaries
-   and Kindle copy go there too). Loose files left by earlier versions are moved into
+5. Done: the EPUB and PDF are in the book's folder, `file_outbox/<book>/` (its Kindle copy
+   goes there too). Loose files left by earlier versions are moved into
    their book's folder by the next `process` or Books page.
 
 Marking fixes headings, notes and such; the review fixes words. An EPUB skips all of this.
@@ -363,7 +363,7 @@ Put PDFs and ebooks (EPUB, FB2, MOBI, TXT) in `file_conversion/file_inbox/`. Eac
 | `file_inbox/` | Books still to do; a book leaves once it's finished |
 | `file_work/<file name>/` | Intermediate files: the PDF the book is built from (a copy, an OCR'd copy, or an ebook laid out as a PDF), `<stem>.fixes.tsv`, `<stem>.review/` |
 | `file_work/converted/` | The originals of finished books |
-| `file_outbox/<book>/` | Everything made from one book: EPUB, PDF, other formats, summaries, Kindle copy |
+| `file_outbox/<book>/` | Everything made from one book: EPUB, PDF, other formats, Kindle copy |
 | `file_outbox/<book>/drafts/` | The drafts of a book with words to review (deleted once it's finished) |
 
 - **EPUB:** rebuilt like a converted PDF (`rebuild-epub`): notes that open as pop-ups, headings from the book's contents, working links, the cover, title, copyright and contents pages left out, a text cover. The PDF is laid out from the same text as a converted PDF's: text cover, contents page with links, outline (bookmarks), notes at the end. An EPUB whose notes can't be linked up (more than 2, or 1%, of its note references lead nowhere) is kept as is (its `mimetype` entry repaired if needed, see `tools/check_and_fix.py`), its PDF laid out with `ebook-to-pdf`. Done in one run.
@@ -374,7 +374,7 @@ Put PDFs and ebooks (EPUB, FB2, MOBI, TXT) in `file_conversion/file_inbox/`. Eac
   `file_work/<file name>/<stem>.blocks.jsonl` (line 1 the metadata, then one block per line:
   `{"type": "Heading", "text": ..., "level": 1, "page": 3, ...}`; types Heading, Paragraph,
   ListItem, Note, Gloss, Image (base64), Table, SectionStart) and every format is written
-  from it (`pdf_worker.blocks_file`).
+  from it (`toolbox.blocks.file`).
 - **Report:** every build of a PDF or ebook writes `file_work/<file name>/report.md`, and
   the run prints its grade. It lists where the text came from and the text-layer check
   (scanned share, misread words); pages and pages with no text; words kept (the book's
@@ -403,20 +403,14 @@ off the Kindle over MTP: replug it, quit Calibre/OpenMTP, then
 Deleted highlights may still show. The database holds no typed notes, so none are added;
 highlights that can't be found in the book are listed.
 
-### Summarize a book
+### Render a blocks file
 
 ```bash
-pdf-worker summarize BOOK.blocks.jsonl --section 'I. > 1.' --detail full --keep-bold --lang es
+pdf-worker render BOOK.blocks.jsonl --to pdf,md   # each format beside the file (--out-dir DIR)
 ```
 
-Summarizes parts of a converted book (its `.blocks.jsonl`; `--outline` lists the parts) with a
-free OpenRouter model. `--detail full` aims at 30% of the words, `normal` and `brief` less. The
-text goes out in pieces of about 1,500 words; at `full` their summaries are joined as they come,
-at `normal`/`brief` merged by one more request. Models: `baidu/ernie-5.5-flash-preview:free`,
-then `nvidia/nemotron-3-ultra-550b-a55b:free` only when ernie is gone from the free list (or no
-longer free). When ernie is only down, the run waits for it (30 s, 1, 2, 5, 10 min) and then
-stops: run it again later, finished parts are cached. `--model X` uses X only. The run reports
-which models answered and why one was left out.
+Writes a saved `.blocks.jsonl` (see `convert --keep-blocks`) in each format, like `convert` does.
+`summarize` was removed in 2026-12; old `.summaries.json` files are left alone.
 
 ### Find a free book online
 

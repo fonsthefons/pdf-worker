@@ -34,12 +34,12 @@ from collections import Counter
 from pathlib import Path
 
 from regression import BOOKS
+from toolbox.blocks.types import Heading, Paragraph
 
 from pdf_worker import fixes, footnotes, margins, structure
 from pdf_worker.convert import convert_pdf
 from pdf_worker.layout import box_labels
 from pdf_worker.paddle_ocr import layout_pages
-from pdf_worker.structure import Heading, Paragraph
 
 os.environ.setdefault(
     "PDF_WORKER_PADDLE_CACHE", str(Path(__file__).resolve().parents[1] / "scratch" / "paddle-home")

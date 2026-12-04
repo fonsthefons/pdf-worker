@@ -3,16 +3,6 @@
 from dataclasses import dataclass
 
 
-@dataclass(frozen=True)
-class Metadata:
-    title: str
-    author: str = ""
-    language: str = "en"  # BCP 47 code, e.g. "es"
-    translator: str = ""
-    publisher: str = ""
-    year: str = ""  # of this edition, e.g. "2010"
-
-
 @dataclass
 class WriteStats:
     headings: int = 0

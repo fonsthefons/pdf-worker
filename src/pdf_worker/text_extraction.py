@@ -11,9 +11,10 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from toolbox.blocks.inline import STYLE_RE
+
 from pdf_worker.document import open_pdf
 from pdf_worker.footnotes import render_page
-from pdf_worker.inline import STYLE_RE
 from pdf_worker.layout import analyze_document, page_lines
 
 # Form feed is the conventional page break in plain text (also used by pdftotext).

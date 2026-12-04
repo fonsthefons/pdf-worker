@@ -21,13 +21,7 @@ from posixpath import dirname, join, normpath
 from urllib.parse import unquote, urlsplit
 
 import pymupdf
-
-from pdf_worker import book_metadata
-from pdf_worker.cover import cover_jpeg, find_translator
-from pdf_worker.ebook_to_pdf import A5, quiet_mupdf
-from pdf_worker.epub import _LINK_SLACK, write_epub
-from pdf_worker.errors import PdfWorkerError
-from pdf_worker.inline import (
+from toolbox.blocks.inline import (
     BOLD,
     END_BOLD,
     END_ITALIC,
@@ -40,8 +34,14 @@ from pdf_worker.inline import (
     plain,
     uri_target,
 )
-from pdf_worker.output import Metadata, WriteStats
-from pdf_worker.structure import Block, Heading, Image, Note, Paragraph, Table
+from toolbox.blocks.types import Block, Heading, Image, Metadata, Note, Paragraph, Table
+
+from pdf_worker import book_metadata
+from pdf_worker.cover import cover_jpeg, find_translator
+from pdf_worker.ebook_to_pdf import A5, quiet_mupdf
+from pdf_worker.epub import _LINK_SLACK, write_epub
+from pdf_worker.errors import PdfWorkerError
+from pdf_worker.output import WriteStats
 from pdf_worker.typst_export import write_pdf
 
 _BLOCKS = {
@@ -655,8 +655,10 @@ class _Reader(HTMLParser):
             self.hidden = len(self.stack)  # the marker, or the back link's "<<"
         elif urlsplit(href).scheme in ("http", "https"):
             self.links.append((len(self.buffer), uri_target(href)))
-        elif target and target[0] in self.book.scans and (
-            target[1] in self.book.scans[target[0]].hidden_ids
+        elif (
+            target
+            and target[0] in self.book.scans
+            and (target[1] in self.book.scans[target[0]].hidden_ids)
         ):
             self.links.append((-1, ""))  # into the dropped contents (nav): plain text
         elif target and target[0] in self.book.index:

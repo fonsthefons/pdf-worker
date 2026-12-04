@@ -376,6 +376,8 @@ In priority order; each needs its own measure before a plan.
 
 # Summarize prompt experiment (2026-11-23)
 
+(History: summarize removed 2026-12; the scripts are gone.)
+
 Question: does `summarize --detail full` (aim 30%) run long because of how the prompt words
 "keep every idea", and does a rewritten prompt (B) or a key-ideas-first, two-request process
 (C) do better, without forcing a length? Text: "Apuntes de Introducción a la filosofía 1",

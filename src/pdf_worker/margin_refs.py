@@ -3,7 +3,7 @@
 Plato is cited by Stephanus page and section ("22b"): editions print the page number
 ("22") and the section letters ("b", "c", "d", "e") in the margin, beside the line where
 each section starts. They are not text and not footnotes. Here they become inline
-markers (``pdf_worker.inline.margin_ref``) at the start of their line, labelled in full
+markers (``toolbox.blocks.inline.margin_ref``) at the start of their line, labelled in full
 ("22a", "22b" ...), which every writer shows set apart from the text.
 
 OCR layers that keep the printed lines carry the marks at the line ends, where
@@ -27,9 +27,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 import pymupdf
+from toolbox.blocks.inline import margin_ref
 from toolbox.ocr.tesseract import run as run_tesseract
-
-from pdf_worker.inline import margin_ref
 
 MARKS_KEY = "PdfWorkerMarginRefs"
 UNREADABLE = "?"

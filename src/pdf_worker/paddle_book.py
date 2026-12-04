@@ -24,11 +24,12 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Collection, Iterator, Sequence
 
 import pymupdf
+from toolbox.blocks.inline import MARGIN_REF_RE, contents_entry, margin_ref, page_mark, plain
+from toolbox.blocks.types import Block, Gloss, Heading, Image, Note, Paragraph
 
 from pdf_worker import missing_refs, styles
 from pdf_worker.follow_marks import TITLE_LABELS
 from pdf_worker.images import _render
-from pdf_worker.inline import MARGIN_REF_RE, contents_entry, margin_ref, page_mark, plain
 from pdf_worker.layout import _RUNNING_PAGES, HEADING_RATIO, PAGE_NUMBER_RE, _roman, running_key
 from pdf_worker.margin_refs import assign_labels, in_book
 from pdf_worker.marks import DROPPED_KINDS, FURNITURE_KINDS, NOT_HEADING_KINDS
@@ -43,7 +44,6 @@ from pdf_worker.paddle_ocr import (
     relabel,
     text_settings,
 )
-from pdf_worker.structure import Block, Gloss, Heading, Image, Note, Paragraph
 
 _SENTENCE_END = tuple('.!?»"”’)]:;')
 _LEADING_REFS_RE = re.compile(f"(?:{MARGIN_REF_RE.pattern})*")

@@ -4,8 +4,9 @@ import zipfile
 
 import pymupdf
 import pytest
+from toolbox.blocks.file import read_blocks, read_metadata
+from toolbox.blocks.types import Note, Paragraph
 
-from pdf_worker.blocks_file import read_blocks, read_metadata
 from pdf_worker.cli import main
 from pdf_worker.convert import (
     UnsupportedFormatError,
@@ -14,7 +15,7 @@ from pdf_worker.convert import (
     guess_language,
 )
 from pdf_worker.layout import page_lines, running_key
-from pdf_worker.structure import Note, Paragraph, join_lines
+from pdf_worker.structure import join_lines
 
 BODY = 11
 LINE = 14

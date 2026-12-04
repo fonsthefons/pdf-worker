@@ -1,5 +1,6 @@
+from toolbox.blocks.types import Heading, Paragraph
+
 from pdf_worker.heading_levels import heading_key, rank_headings
-from pdf_worker.structure import Heading, Paragraph
 
 
 def _levels(*headings: tuple[str, int]) -> list[int]:

@@ -2,7 +2,7 @@
 plain text, Word (.docx) or a reflowed PDF.
 
 Pipeline: layout analysis -> footnote detection -> structure (headings, paragraphs,
-notes) -> saved blocks (``pdf_worker.blocks_file``) -> one writer per format. Every
+notes) -> saved blocks (``toolbox.blocks.file``) -> one writer per format. Every
 stage works page by page.
 """
 
@@ -13,6 +13,9 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import pymupdf
+from toolbox.blocks.file import read_blocks, write_blocks
+from toolbox.blocks.inline import MARGIN_REF_RE, plain
+from toolbox.blocks.types import REF_RE, Block, Heading, Image, ListItem, Metadata, Note, Paragraph
 from toolbox.text.language import guess_language, stopword_scores  # noqa: F401 (re-exported)
 
 from pdf_worker import (
@@ -25,7 +28,6 @@ from pdf_worker import (
     outline,
     pdf_tags,
 )
-from pdf_worker.blocks_file import read_blocks, write_blocks
 from pdf_worker.cover import cover_jpeg
 from pdf_worker.document import open_pdf
 from pdf_worker.docx_export import write_docx
@@ -35,23 +37,13 @@ from pdf_worker.errors import PdfWorkerError
 from pdf_worker.fixes import Review, default_fixes_path, read_fixes, write_fixes
 from pdf_worker.html_export import write_html
 from pdf_worker.index_links import link_index
-from pdf_worker.inline import MARGIN_REF_RE, plain
 from pdf_worker.layout import analyze_document
 from pdf_worker.margin_refs import in_book, page_marks
 from pdf_worker.markdown_export import write_markdown
 from pdf_worker.marks import Settings
 from pdf_worker.ocr_check import assess_text_layer
-from pdf_worker.output import Metadata, WriteStats
-from pdf_worker.structure import (
-    REF_RE,
-    Block,
-    Heading,
-    Image,
-    ListItem,
-    Note,
-    Paragraph,
-    iter_blocks,
-)
+from pdf_worker.output import WriteStats
+from pdf_worker.structure import iter_blocks
 from pdf_worker.text_export import write_text
 from pdf_worker.tidy import tidy
 from pdf_worker.typst_export import write_pdf
@@ -124,7 +116,7 @@ def convert_pdf(
 ) -> ConvertReport:
     """Convert ``pdf_path`` to ``fmt`` at ``output_path`` (written atomically), and to
     each format of ``also`` (format -> path). The book's structure is built once, saved
-    to ``blocks_path`` (``pdf_worker.blocks_file``; default: a temporary file) and every
+    to ``blocks_path`` (``toolbox.blocks.file``; default: a temporary file) and every
     format is written from it. The report's ``stats`` are ``fmt``'s.
 
     Title, author, translator, publisher and year not given are found in the book

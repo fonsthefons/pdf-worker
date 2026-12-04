@@ -14,7 +14,7 @@ import unicodedata
 from collections.abc import Iterable, Iterator
 from dataclasses import replace
 
-from pdf_worker.inline import (
+from toolbox.blocks.inline import (
     BOLD,
     END_BOLD,
     END_ITALIC,
@@ -27,7 +27,7 @@ from pdf_worker.inline import (
     pieces,
     plain,
 )
-from pdf_worker.structure import Block, Heading, ListItem, Paragraph
+from toolbox.blocks.types import Block, Heading, ListItem, Paragraph
 
 # shortcut: an index runs from its heading to the next heading of the same or higher
 # level that isn't an index too; a book with text after an unheaded index loses nothing,

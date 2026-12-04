@@ -1,11 +1,11 @@
 import re
 import zipfile
 
+from toolbox.blocks.inline import END_ITALIC, ITALIC, page_mark, plain
+from toolbox.blocks.types import Heading, Metadata, Paragraph
+
 from pdf_worker.epub import write_epub
 from pdf_worker.index_links import link_index
-from pdf_worker.inline import END_ITALIC, ITALIC, page_mark, plain
-from pdf_worker.output import Metadata
-from pdf_worker.structure import Heading, Paragraph
 
 
 def test_index_page_numbers_become_numbered_links_to_the_word_on_the_page(tmp_path):

@@ -12,19 +12,21 @@ from collections.abc import Iterable
 from functools import partial
 from pathlib import Path
 
-from pdf_worker.inline import LinkClose, LinkOpen, MarginRef, Style, pieces, plain
-from pdf_worker.output import Metadata, WriteStats
-from pdf_worker.structure import (
+from toolbox.blocks.inline import LinkClose, LinkOpen, MarginRef, Style, pieces, plain
+from toolbox.blocks.types import (
     REF_RE,
     Block,
     Gloss,
     Heading,
     Image,
     ListItem,
+    Metadata,
     Note,
     Paragraph,
     Table,
 )
+
+from pdf_worker.output import WriteStats
 
 # Characters that would otherwise start Markdown formatting.
 _INLINE_SPECIAL_RE = re.compile(r"([\\`*_<])")

@@ -342,4 +342,5 @@ def serve(page: str, on_decisions: Callable[[str], str], port: int = PORT) -> HT
             return req.send_error(500, str(exc))
         req.reply(message.encode("utf-8"), text)
 
-    return http.serve({"GET /": show, "GET /review.html": show, "POST /decisions.tsv": decisions}, port)
+    routes = {"GET /": show, "GET /review.html": show, "POST /decisions.tsv": decisions}
+    return http.serve(routes, port)

@@ -3,14 +3,14 @@
 import pymupdf
 import pytest
 from test_endnotes import _book as _chapter_notes_book
+from toolbox.blocks.file import read_blocks
+from toolbox.blocks.inline import plain
+from toolbox.blocks.types import Heading, Paragraph
 
 from pdf_worker import follow_marks, marks
-from pdf_worker.blocks_file import read_blocks
 from pdf_worker.convert import convert_pdf
-from pdf_worker.inline import plain
 from pdf_worker.layout import page_lines
 from pdf_worker.marks import Mark
-from pdf_worker.structure import Heading, Paragraph
 
 BODY = 12
 TEXT = "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod"

@@ -1,6 +1,8 @@
 from types import SimpleNamespace
 
 import pymupdf
+from toolbox.blocks.inline import page_mark
+from toolbox.blocks.types import Paragraph
 
 from pdf_worker import bilingual, fixes
 from pdf_worker.bilingual import (
@@ -14,8 +16,6 @@ from pdf_worker.bilingual import (
 )
 from pdf_worker.document import open_pdf
 from pdf_worker.fixes import Review
-from pdf_worker.inline import page_mark
-from pdf_worker.structure import Paragraph
 
 SPANISH = "\n".join(
     ["el dios hizo que la tierra y el fuego estuvieran en medio de los otros con una medida"] * 4

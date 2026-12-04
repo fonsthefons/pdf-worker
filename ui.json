@@ -2,36 +2,45 @@
   {
     "id": "books",
     "title": "Books",
-    "blurb": "Bring in, check, finish and summarise your books in one page.",
+    "blurb": "Bring in, check and finish your books in one page.",
     "command": "books",
     "steps": [
       "Inbox: tick books, pick formats, press 'Prepare selected' (OCR + a draft; one book at a time).",
       "Drafts: check only what is flagged (AI fix words, Check words, Teach layout), then Finish.",
       "Done: words left to check (optional) can still be checked (AI fix words, Check words), then Rebuild uses your decisions.",
-      "Each book's files are in its own folder (file_outbox/<book>/): open it, Summarise (outline, depth, live cost check), Send to Kindle or Reopen."
+      "Each book's files are in its own folder (file_outbox/<book>/): open it, Send to Kindle or Reopen."
     ],
     "show": []
   },
   {
-    "id": "summarize-text",
-    "title": "Summarise pasted text",
-    "blurb": "Paste plain text or Markdown and summarise it with the AI you pick.",
-    "command": "summarize",
+    "id": "render",
+    "title": "Render a blocks file",
+    "blurb": "Write a saved .blocks.jsonl file as pdf, epub, md... beside it.",
+    "command": "render",
     "steps": [
-      "Paste the text. Markdown # headings split it into parts; it is saved in file_work/pasted.",
-      "Turn on 'Only check' first to see the requests, tokens, cost and the prompt; then edit the instructions and Run.",
-      "The summary lands in its own folder: file_outbox/<text name>/."
+      "Pick the .blocks.jsonl file and the formats; each result lands beside the file."
     ],
-    "show": ["book", "detail", "ai", "check", "prompt", "to"],
-    "intended": {"--to": "pasted text: Markdown only by default (CLI: pdf,md)"},
+    "show": [
+      "file",
+      "to"
+    ],
     "fields": {
-      "book": {"label": "Text", "kind": "paste", "dir": "file_conversion/file_work/pasted"},
-      "detail": {"label": "Length"},
-      "ai": {"label": "AI"},
-      "check": {"label": "Only check (send nothing)"},
-      "prompt": {"label": "Instructions sent to the AI ({percent} and {lang} are filled in)", "kind": "textarea"},
-      "to": {"label": "Formats", "kind": "multi", "join": ",", "default": ["md"],
-             "options": ["pdf", "md", "epub", "html", "txt", "docx"]}
+      "file": {
+        "label": "Blocks file"
+      },
+      "to": {
+        "label": "Formats",
+        "kind": "multi",
+        "join": ",",
+        "options": [
+          "pdf",
+          "md",
+          "epub",
+          "html",
+          "txt",
+          "docx"
+        ]
+      }
     }
   },
   {
@@ -39,7 +48,13 @@
     "title": "Find a free book",
     "blurb": "Find a free copy online, download the best one and check its quality.",
     "command": "find-book",
-    "steps": ["Type the title and, if you know it, the author.", "The best copy lands in the Books inbox (file_conversion/file_inbox)."],
-    "show": ["title", "author"]
+    "steps": [
+      "Type the title and, if you know it, the author.",
+      "The best copy lands in the Books inbox (file_conversion/file_inbox)."
+    ],
+    "show": [
+      "title",
+      "author"
+    ]
   }
 ]

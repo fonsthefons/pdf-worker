@@ -16,9 +16,9 @@ from difflib import get_close_matches
 from pathlib import Path
 
 import pymupdf
+from toolbox.blocks.types import Metadata
 
 from pdf_worker.cover import find_translator, name_case
-from pdf_worker.output import Metadata
 
 PAGES = 6  # the front matter searched: title page, copyright page
 _BIG = 1.25  # a title page has type this much bigger than the body's

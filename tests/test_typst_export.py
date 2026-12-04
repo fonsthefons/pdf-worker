@@ -4,12 +4,11 @@ import pymupdf
 import pytest
 import typst
 from conftest import TEST_PDFS_DIR
+from toolbox.blocks.inline import margin_ref
+from toolbox.blocks.types import Heading, Metadata, Note, Paragraph
 
 from pdf_worker import convert, typst_export
 from pdf_worker.docx_export import PandocMissingError, pandoc_path
-from pdf_worker.inline import margin_ref
-from pdf_worker.output import Metadata
-from pdf_worker.structure import Heading, Note, Paragraph
 
 
 def _has_pandoc() -> bool:

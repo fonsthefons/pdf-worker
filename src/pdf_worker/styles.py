@@ -12,9 +12,9 @@ import re
 import unicodedata
 
 import pymupdf
+from toolbox.blocks.inline import BOLD, END_BOLD, END_ITALIC, ITALIC, plain
 
 from pdf_worker.document import TEXT_FLAGS
-from pdf_worker.inline import BOLD, END_BOLD, END_ITALIC, ITALIC, plain
 
 _REF_RE = re.compile(r"\[\^[^\]\s]+\]")  # structure.REF_RE; importing it is a cycle
 _ITALIC_FLAG, _BOLD_FLAG = 2, 16  # MuPDF span flags

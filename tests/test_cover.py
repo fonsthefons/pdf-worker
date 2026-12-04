@@ -1,8 +1,7 @@
 import pymupdf
+from toolbox.blocks.types import Metadata, Paragraph
 
 from pdf_worker.cover import cover_jpeg, find_translator
-from pdf_worker.output import Metadata
-from pdf_worker.structure import Paragraph
 from pdf_worker.typst_export import write_pdf
 
 

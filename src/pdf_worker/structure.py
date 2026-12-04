@@ -12,17 +12,7 @@ from dataclasses import dataclass, field, replace
 from itertools import pairwise
 
 import pymupdf
-
-from pdf_worker.footnotes import (
-    CONTINUED,
-    SEPARATOR_RE,
-    BodyLine,
-    PageLayout,
-    is_small,
-    layout_page,
-)
-from pdf_worker.images import PageImage, labels_inside, page_images
-from pdf_worker.inline import (
+from toolbox.blocks.inline import (
     BOLD,
     CELL,
     END_BOLD,
@@ -40,6 +30,27 @@ from pdf_worker.inline import (
     plain,
     uri_target,
 )
+from toolbox.blocks.types import (
+    REF_RE,
+    Block,
+    Gloss,
+    Heading,
+    Image,
+    ListItem,
+    Note,
+    Paragraph,
+    Table,
+)
+
+from pdf_worker.footnotes import (
+    CONTINUED,
+    SEPARATOR_RE,
+    BodyLine,
+    PageLayout,
+    is_small,
+    layout_page,
+)
+from pdf_worker.images import PageImage, labels_inside, page_images
 from pdf_worker.layout import (
     HEADING_RATIO,
     PAGE_NUMBER_RE,
@@ -88,7 +99,6 @@ _NOTE_START_RE = re.compile(r"^\s*(?:\d{1,3}|[*†‡])[.)]?(?:\s|$)")
 _NUMBERING_RE = re.compile(
     r"^\s*(?:\d{1,3}|[IVXLC]{1,6})\.?\s*$"
 )  # A footnote reference in block text: ``[^label]``.
-REF_RE = re.compile(r"\[\^([^\]\s]+)\]")
 _REF_ONLY_RE = re.compile(r"^(?:\[\^[^\]\s]+\])+$")
 _LEADING_REFS_RE = re.compile(f"^((?:{MARGIN_REF_RE.pattern}\\s*)+)")
 # A running head may share a line with the page number: "TIMEO 163", "164 DIÁLOGOS".
@@ -98,74 +108,6 @@ SOFT_HYPHEN = "­"
 PARAGRAPH_BREAK = " "
 
 
-@dataclass(frozen=True)
-class Heading:
-    text: str
-    level: int
-    page: int = -1  # PDF page index and position of the heading, for resolving links
-    top: float = 0.0
-    source: str = ""  # who set the level: "marks", "tags", or "" (type size, rules)
-
-
-@dataclass(frozen=True)
-class Paragraph:
-    text: str
-    small: bool = False  # smaller type than the body: glosses, captions, asides
-    page: int = -1  # where it starts, for resolving links (see Heading)
-    top: float = 0.0
-
-
-@dataclass(frozen=True)
-class ListItem:
-    """An item of a tagged PDF's list: its printed label ("a)", "1.", "•"; "" if none) is
-    kept apart from its text, never renumbered. ``depth``: the lists it is in (1 = outer)."""
-
-    text: str
-    label: str
-    depth: int
-    page: int = -1  # where it starts, for resolving links (see Heading)
-    top: float = 0.0
-
-
-@dataclass(frozen=True)
-class Note:
-    label: str
-    text: str
-    continued: bool = False  # continues the previous note with the same label
-
-
-@dataclass(frozen=True)
-class Gloss:
-    """Notes printed in the page margin beside the text, one entry per line."""
-
-    lines: tuple[str, ...]
-
-
-@dataclass(frozen=True)
-class Image:
-    """A picture (JPEG), placed after the paragraph it follows on the page."""
-
-    data: bytes
-    width: int
-    height: int
-
-
-@dataclass(frozen=True)
-class Table:
-    """Rows of cells: text that sat side by side on two or more consecutive rows."""
-
-    rows: tuple[tuple[str, ...], ...]
-
-
-@dataclass(frozen=True)
-class SectionStart:
-    """A section of the book's marks starts here (``follow_marks.sections``): the EPUB
-    gives it a chapter of its own; other formats ignore it."""
-
-    kind: str  # marks.SECTION_KINDS
-
-
-Block = Heading | Paragraph | ListItem | Note | Gloss | Image | Table | SectionStart
 # A list item's label at the start of its text: a number, letter or bullet.
 # (Word's "o" bullet only from an Lbl: here it would take the word "o".)
 _LABEL_RE = re.compile(f"(?:{ITEM_RE.pattern}|[•◦▪●‣–·*-])\\s*")

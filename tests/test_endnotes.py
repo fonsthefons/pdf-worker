@@ -1,11 +1,11 @@
 import pymupdf
+from toolbox.blocks.inline import margin_ref
+from toolbox.blocks.types import Heading, Note, Paragraph
 
 from pdf_worker import endnotes
 from pdf_worker.convert import convert_pdf
 from pdf_worker.drop_notes import drop_notes
-from pdf_worker.inline import margin_ref
 from pdf_worker.layout import NOTE_MARK_RE
-from pdf_worker.structure import Heading, Note, Paragraph
 from pdf_worker.text_extraction import extract_text_to_file
 
 BODY = 11

@@ -6,10 +6,11 @@ from collections import Counter
 
 import pymupdf
 import pytest
+from toolbox.blocks.inline import margin_ref, page_mark, plain
+from toolbox.blocks.types import Gloss, Heading, Note, Paragraph
 
 from pdf_worker import paddle_ocr
 from pdf_worker.convert import convert_pdf
-from pdf_worker.inline import margin_ref, page_mark, plain
 from pdf_worker.paddle_book import (
     _Book,
     iter_paddle_blocks,
@@ -17,7 +18,6 @@ from pdf_worker.paddle_book import (
     restore_question_marks,
     spanish_letters,
 )
-from pdf_worker.structure import Gloss, Heading, Note, Paragraph
 
 pytest.importorskip("pymupdf_fonts")
 

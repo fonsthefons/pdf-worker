@@ -13,11 +13,12 @@ from collections.abc import Iterable
 from pathlib import Path
 from xml.sax.saxutils import escape
 
+from toolbox.blocks.types import Block, Metadata
+
 from pdf_worker.cover import translated_by
 from pdf_worker.errors import PdfWorkerError
 from pdf_worker.markdown_export import write_markdown
-from pdf_worker.output import Metadata, WriteStats
-from pdf_worker.structure import Block
+from pdf_worker.output import WriteStats
 
 
 class PandocMissingError(PdfWorkerError):
