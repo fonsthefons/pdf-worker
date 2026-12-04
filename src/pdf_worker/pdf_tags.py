@@ -24,6 +24,8 @@ _PAGE_SHARE = 0.9
 _BOOK_SHARE = 0.8
 # A page with this many P elements, 90% of them one line each, tags lines, not paragraphs.
 _MANY_PS = 15
+# An LI with this many lines on a page is a numbered paragraph, not a list item.
+_PARAGRAPH_LINES = 4
 
 
 @dataclass(frozen=True)
@@ -35,7 +37,8 @@ class TagBox:
     kind: str
     element: int  # one per P/LI/H element in the book (two lines of one LI share it); -1
     depth: int = 0  # the lists (L) it is in
-    label: str | None = None  # its list item's printed label (Lbl), never renumbered
+    # Its list item's printed label (Lbl), never renumbered; on a "p", a numbered paragraph.
+    label: str | None = None
 
 
 def read_tags(doc: pymupdf.Document) -> dict[int, list[TagBox]] | None:
@@ -64,10 +67,24 @@ def read_tags(doc: pymupdf.Document) -> dict[int, list[TagBox]] | None:
                 sound = sound and sum(n == 1 for n in p_lines.values()) < 0.9 * len(p_lines)
             if sound:
                 sound_pages += 1
-                tags[page.number] = boxes
+                tags[page.number] = _numbered_paragraphs(boxes)
     if not text_pages or sound_pages < _BOOK_SHARE * text_pages:
         return None
     return tags
+
+
+def _numbered_paragraphs(boxes: list[TagBox]) -> list[TagBox]:
+    """InDesign tags numbered paragraphs ("5. El Señor...") as LIs and opens a new,
+    unlabelled LI for a paragraph's rest on the next page: a long LI, or one without a
+    label, is a paragraph (its printed number stays in its text). An unlabelled one may run
+    on from the page before; a labelled one keeps its label, which starts a paragraph."""
+    lines = Counter(box.element for box in boxes if box.kind == "li")
+    return [
+        replace(box, kind="p")
+        if box.kind == "li" and (box.label is None or lines[box.element] >= _PARAGRAPH_LINES)
+        else box
+        for box in boxes
+    ]
 
 
 def _walk(

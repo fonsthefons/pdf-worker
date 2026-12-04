@@ -62,6 +62,8 @@ Run each as its own call, from the repo root (`/Users/fons/Documents/programs/pd
 - A PDF with a sound structure tree (>= 90% of tree text in P/LI/H on >= 80% of pages) is
   read through its tags unless `convert --no-tags`: a new element starts a paragraph, LI
   lines stay one `ListItem` (printed label kept, never renumbered), H1-H6 are headings.
+  An LI of 4+ lines on a page, or without a Lbl, is a paragraph (InDesign's numbered
+  paragraphs; their rest on the next page is a new unlabelled LI, which may run on).
   Inside a P/H, starts, furniture and page tops are still the rules' (Chrome tags headings as P
   and PyMuPDF can't tell Artifacts apart), and the layout model's titles still count.
   Marks beat tags.

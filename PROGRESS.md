@@ -1,5 +1,20 @@
 # Progress
 
+## Tagged numbered paragraphs (2026-12-04, branch `fix/tagged-numbered-paragraphs`)
+- Lumen fidei (InDesign, born digital) on Kindle: sentences cut at page breaks and all
+  text set in from the left. Its tags make each numbered paragraph ("5. El Señor…") an
+  LI and its rest on the next page a new, unlabelled LI or P: we wrote `<ol class="items">`
+  (padding 1.5em) and started a new block at each page.
+- `pdf_tags._numbered_paragraphs`: an LI with 4+ lines on a page or no Lbl is a "p"
+  (a labelled one keeps its label); `footnotes.layout_page`: a page's first labelled P
+  starts a paragraph, an unlabelled one may run on. Test in `tests/test_pdf_tags.py`.
+- Lumen fidei: 106 `<li>` → 0, paragraphs starting lowercase (splits) 22 → 0, headings
+  same as `main`. Scripts: `scratch/lumen/` (splits.py, headings.py, dump_tags.py).
+- Compared with a good EPUB (Gutenberg "The Man Who Was Thursday"): bare `<p>`s, light
+  CSS; ours now has the same shape for this book. Not changed: `body { margin: 0 5% }`
+  (Kindle adds its own), soft hyphens left inside italics ("Co­</i> <i>media").
+- Not run: `tools/check.py --full` regression books.
+
 ## Summary prompt v3 (2026-12-01, branch `feature/summary-prompt-v3`)
 Applied an outside review of `summarize.SYSTEM` (points already covered in code skipped: word
 target, PDF noise, outline-based parts, input marking). Added: no interpretation, text order,
