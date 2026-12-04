@@ -1,5 +1,18 @@
 # Progress
 
+## `convert` builds the same book as the Books page (2026-12-04, branch `fix/cli-layout-model`)
+- Why they differed: Prepare (`inbox._build`) passed the layout model's rows
+  (`layout_rows`) to `convert_pdf`; `pdf-worker convert` never did, so it was the rules
+  alone (Lumen fidei: chapter titles lost, title-page lines taken for headings).
+  All other options have the same defaults; `sentence_check` is scans only.
+- `inbox.layout_rows` (was `_layout_rows`) is now used by both; `convert --no-layout`
+  opts out. Test: `tests/test_cli.py`; the "no model in unit tests" fixture moved from
+  `test_inbox.py` to `conftest.py` (skipped for `integration` tests).
+- Check: Lumen fidei via `convert` and via the Prepare path (`scratch/lumen/ui_build.py`):
+  every file identical except the build time in content.opf.
+- Note: tools that call `convert_pdf` directly still pass their own rows (regression.py
+  does); scripts that don't, build without the model.
+
 ## Tagged numbered paragraphs (2026-12-04, branch `fix/tagged-numbered-paragraphs`)
 - Lumen fidei (InDesign, born digital) on Kindle: sentences cut at page breaks and all
   text set in from the left. Its tags make each numbered paragraph ("5. El Señor…") an

@@ -12,13 +12,6 @@ from pdf_worker.fixes import Fix
 TEXT = ["Chapter One\n\nIt was a quiet morning in the village.", "The end of the story."]
 
 
-@pytest.fixture(autouse=True)
-def _no_layout_model(tmp_path, monkeypatch):
-    # The layout model is slow and not used yet: these tests run without it.
-    monkeypatch.setenv("PDF_WORKER_PADDLE_PYTHON", str(tmp_path / "no-paddle" / "python"))
-    monkeypatch.setattr(inbox, "_LAYOUT_SAID", set())
-
-
 def test_without_the_layout_model_books_are_built_and_it_is_said_once(make_pdf, tmp_path):
     root = tmp_path / "root"
     (root / inbox.INBOX).mkdir(parents=True)
