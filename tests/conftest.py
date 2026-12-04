@@ -28,6 +28,17 @@ def _decisions_per_test(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setattr(check.config, "DECISIONS_FILE", tmp_path / "decisions.tsv")
 
 
+@pytest.fixture(autouse=True)
+def _no_layout_model(request, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # The layout model is slow: unit tests (convert and process alike) run without it.
+    if request.node.get_closest_marker("integration"):
+        return
+    from pdf_worker import inbox
+
+    monkeypatch.setenv("PDF_WORKER_PADDLE_PYTHON", str(tmp_path / "no-paddle" / "python"))
+    monkeypatch.setattr(inbox, "_LAYOUT_SAID", set())
+
+
 @pytest.fixture
 def make_pdf(tmp_path: Path) -> Callable[..., Path]:
     """Build a small PDF where each entry in ``pages`` is that page's text.

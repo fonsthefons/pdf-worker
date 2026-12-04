@@ -359,6 +359,13 @@ def _add_convert_command(subparsers: argparse._SubParsersAction) -> None:
         help="Ignore a tagged PDF's structure tree, which otherwise says which lines are "
         "paragraphs, list items or headings (running heads stay with the rules).",
     )
+    parser.add_argument(
+        "--no-layout",
+        dest="layout",
+        action="store_false",
+        help="Don't run the layout model (PaddleOCR-VL's page boxes: titles, text blocks, "
+        "bibliography entries), as the Books page does; the rules alone decide.",
+    )
     _add_ocr_options(parser)
     parser.set_defaults(handler=_run_convert)
 
@@ -404,9 +411,18 @@ def _run_convert(args: argparse.Namespace) -> int:
         )
         return _print_convert_summary(report, output, fmt)
     with _maybe_ocr(args, output) as pdf:
+        # The layout model's boxes, as the Books page's Prepare uses them: same book.
+        layout = inbox.layout_rows(pdf, print, _progress) if args.layout else None
         # The OCR'd copy has no useful metadata of its own: use the original's.
         report = conversion.convert_pdf(
-            pdf, output, fmt, title=args.title, source_pdf=args.pdf, on_step=_progress, **options
+            pdf,
+            output,
+            fmt,
+            title=args.title,
+            source_pdf=args.pdf,
+            on_step=_progress,
+            layout_rows=layout,
+            **options,
         )
     return _print_convert_summary(report, output, fmt)
 

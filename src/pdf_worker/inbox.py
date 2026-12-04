@@ -342,7 +342,7 @@ def _process_book(root, entry, engine, say, on_step, given, finish=False) -> Boo
         _prepare(original, pdf, engine, say)
     if settings.get("mark") and not marked.exists():
         return BookResult(name, "mark", f"{chosen}to mark", mark_pdf=pdf)
-    layout = None if (work / PADDLE_MARK).exists() else _layout_rows(pdf, say, on_step)
+    layout = None if (work / PADDLE_MARK).exists() else layout_rows(pdf, say, on_step)
 
     target = outbox if reviewed else outbox / DRAFTS
     target.mkdir(parents=True, exist_ok=True)
@@ -584,10 +584,11 @@ def _copy(source: Path, target: Path) -> None:
         raise
 
 
-def _layout_rows(pdf: Path, say, on_step) -> dict[int, dict] | None:
-    """The layout model's boxes for every page (``paddle_ocr.layout_pages``); not used
-    yet. Without them (no Paddle environment, or the model failed) the book is built as
-    before; that is said once a run."""
+def layout_rows(pdf: Path, say, on_step) -> dict[int, dict] | None:
+    """The layout model's boxes for every page (``paddle_ocr.layout_pages``), for a book
+    built from its text layer: here and in ``pdf-worker convert``, so both build alike.
+    Without them (no Paddle environment, or the model failed) the book is built by the
+    rules alone; that is said once a run."""
     from pdf_worker.ocr import OcrError
     from pdf_worker.paddle_ocr import layout_pages
 
