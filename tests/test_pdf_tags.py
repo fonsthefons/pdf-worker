@@ -58,13 +58,16 @@ def _tagged_pdf(path: Path, pages: list[list[tuple]]) -> Path:
                 objects[list_xref] = []  # its LIs, filled below
                 kids.append(list_xref)
             item = doc.get_new_xref()
-            lbl = doc.get_new_xref()
             body = doc.get_new_xref()
-            lbl_k = show([(72, lines[0][1], label)], "Lbl", lbl)
+            kids_k = f"{body} 0 R"
+            if label is not None:  # None: an LI without a Lbl
+                lbl = doc.get_new_xref()
+                lbl_k = show([(72, lines[0][1], label)], "Lbl", lbl)
+                objects[lbl] = element("Lbl", item, page.xref, lbl_k)
+                kids_k = f"{lbl} 0 R {kids_k}"
             body_k = show(lines, "LBody", body)
-            objects[lbl] = element("Lbl", item, page.xref, lbl_k)
             objects[body] = element("LBody", item, page.xref, body_k)
-            objects[item] = f"<</Type/StructElem/S/LI/P {list_xref} 0 R/K [{lbl} 0 R {body} 0 R]>>"
+            objects[item] = f"<</Type/StructElem/S/LI/P {list_xref} 0 R/K [{kids_k}]>>"
             objects[list_xref].append(item)
         contents = doc.get_new_xref()
         doc.update_object(contents, "<<>>")
@@ -182,6 +185,37 @@ def test_convert_item_wrapped_and_after_a_page_break(tmp_path: Path) -> None:
         "\nc) third item on the next page, long enough to fill the line 2. wrap\n"
         in out.read_text()
     )
+
+
+def test_convert_numbered_paragraphs_run_on_across_pages(tmp_path: Path) -> None:
+    # InDesign: each numbered paragraph is an LI, and its rest on the next page a new,
+    # unlabelled LI. Long or unlabelled LIs are paragraphs, so the rest runs on.
+    def lines(words: str, last: str, y: int = 80) -> list[tuple]:
+        line = f"the {words} paragraph keeps going with plenty of words to fill the line"
+        # At x 85: on the label's line (x 72), as InDesign sets it.
+        return [(85, y + 14 * i, line) for i in range(3)] + [(85, y + 42, last)]
+
+    pages = [
+        [("LI", "1.", lines("first", "and stops in a"))],
+        [
+            ("LI", None, [(72, 80, "sentence on the next page.")]),
+            ("LI", "2.", lines("second", "and does not end with a", 108)),
+        ],
+        # A numbered paragraph at a page's top starts anew.
+        [("LI", "3.", lines("third", "and ends here."))],
+    ]
+    pdf = _tagged_pdf(tmp_path / "numbered.pdf", pages)
+    with pymupdf.open(pdf) as doc:
+        tags = read_tags(doc)
+        assert {(b.kind, b.label) for b in tags[1]} == {("p", None), ("p", "2.")}
+        profile = analyze_document(doc)
+        profile.tags = tags
+        assert layout_page(doc[2], 2, profile).lines[0].starts is True
+    out = tmp_path / "numbered.md"
+    convert_pdf(pdf, out, "md")
+    text = out.read_text()
+    assert "and stops in a sentence on the next page.\n\n" in text
+    assert "does not end with a\n\n" in text
 
 
 def test_read_tags_unsound_when_each_line_is_a_p(tmp_path: Path) -> None:

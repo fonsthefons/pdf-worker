@@ -215,7 +215,8 @@ def layout_page(
             # the tree, may run on from the page before (Chrome's print tags its rest as a
             # new P); its first LI or H doesn't.
             if element is None:
-                starts = True if tag.kind != "p" else starts
+                # A numbered paragraph (a P with a label, ``pdf_tags``) starts too.
+                starts = True if tag.kind != "p" or tag.label else starts
             elif tag.element != element:
                 starts = True
             elif tag.kind != "p":
