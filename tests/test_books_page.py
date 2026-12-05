@@ -249,3 +249,20 @@ def test_done_lists_its_folder_and_opens_it(books, folder, monkeypatch):
     assert shown == [["open", done["folder"]]]
     with pytest.raises(PdfWorkerError):
         books.act("reveal", {"path": str(other)})  # no book's folder
+
+
+def test_add_books(books, folder, tmp_path, monkeypatch):
+    src = tmp_path / "src"
+    src.mkdir()
+    for name, data in [("new.pdf", b"n"), ("a.pdf", b"%PDF"), ("c.pdf", b"x"), ("b.pdf", b"other")]:
+        (src / name).write_bytes(data)
+    picked = [src / n for n in ("new.pdf", "a.pdf", "c.pdf", "b.pdf")]
+    monkeypatch.setattr(books_page, "choose", lambda *a, **k: picked)
+    reply = books.act("add", {})
+    assert reply["added"] == ["new.pdf"]  # a.pdf: same bytes, skipped
+    assert len(reply["refused"]) == 2
+    assert "already a book named c.pdf: Reopen" in reply["refused"][0]
+    assert (folder / inbox.INBOX / "new.pdf").read_bytes() == b"n"
+    assert not (folder / inbox.INBOX / "c.pdf").exists()
+    monkeypatch.setattr(books_page, "choose", lambda *a, **k: [])
+    assert books.act("add", {}) == {"cancelled": True}

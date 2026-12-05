@@ -5,6 +5,7 @@ page as a side child (one at a time). Requests name books, never paths: every na
 looked up in ``inbox.books``."""
 
 import contextlib
+import filecmp
 import os
 import re
 import signal
@@ -17,6 +18,7 @@ from http.server import HTTPServer
 from pathlib import Path
 
 from toolbox.panel import http
+from toolbox.panel.choose import bring_in, choose
 
 from pdf_worker import inbox
 from pdf_worker.errors import PdfWorkerError
@@ -34,6 +36,7 @@ ACTIONS = (
     "kindle",
     "reopen",
     "reveal",
+    "add",
     *SIDE,
 )
 
@@ -128,6 +131,28 @@ class Books:
                 raise PdfWorkerError(f"no draft or finished book named {name!r} to review")
             return found[0]["review_pdf"]
 
+        if action == "add":  # the Mac's Open dialog: copy the picked files into the inbox
+            picked = choose(
+                self.root / inbox.INBOX,
+                types=("pdf", "epub", "fb2", "mobi", "txt"),
+                multiple=True,
+            )
+            if not picked:
+                return {"cancelled": True}
+            listed_names = {i["name"] for stage in ("new", "drafts", "done") for i in listed[stage]}
+            added, refused = [], []
+            for path in picked:
+                same = self.root / inbox.INBOX / path.name
+                if same.is_file() and filecmp.cmp(path, same, shallow=False):
+                    continue  # already in the inbox
+                if path.name in listed_names:
+                    refused.append(f"already a book named {path.name}: Reopen it instead")
+                    continue
+                try:
+                    added.append(bring_in(path, self.root / inbox.INBOX).name)
+                except (OSError, ValueError) as e:  # keep what was already added
+                    refused.append(f"{path.name}: {e}")
+            return {"added": added, "refused": refused}
         if action == "prepare":
             names = data.get("names") or []
             if not isinstance(names, list) or not names:
