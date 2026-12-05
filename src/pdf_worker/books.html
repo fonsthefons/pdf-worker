@@ -26,7 +26,7 @@
 <div class="muted" id="folder"></div>
 <div id="status"></div>
 
-<h2>Inbox</h2>
+<h2>Inbox <button id="add">Add books…</button></h2>
 <div id="new"></div>
 <div class="row" id="formats"></div>
 <div class="row">
@@ -102,6 +102,10 @@ function folderRow(path, label) {
     el("span", {className: "muted", textContent: "📁 " + path.split("/").slice(-2).join("/") + "/"}),
     button(label, () => post("reveal", {path}).catch((e) => say(e.message, true))));
 }
+
+$("add").onclick = () => post("add", {}).then(
+  (reply) => { refresh(); say((reply.refused || []).join("; "), !!(reply.refused || []).length); },
+  (e) => say(e.message, true));
 
 async function refresh() {
   const books = await (await fetch("/books.json")).json();

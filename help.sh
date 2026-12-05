@@ -7,7 +7,7 @@ pdf-worker: convert, OCR and clean up PDFs and ebooks (EPUB, Markdown, Kindle).
       The same commands in a browser page (big task cards and a Run button)
 
   .venv/bin/pdf-worker books
-      The Books page: prepare books from file_inbox, check only what's flagged,
+      The Books page: add books (Add books…) or use file_inbox, prepare them, check only what's flagged,
       finish, then send to Kindle (Inbox → Drafts → Done)
 
   .venv/bin/pdf-worker convert book.pdf
