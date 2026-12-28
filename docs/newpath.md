@@ -38,6 +38,15 @@ so it stays. Scans: PaddleOCR-VL (~30 s a page on this M1) plus repairs in `auto
 page was silently dropped), running heads dropped, word vote with Tesseract + Apple Vision,
 broken paragraphs joined.
 
+## Stage 1 with `--ocr auto` (PR #163, #164)
+Raw words (lost/extra per 1,000): PaddleOCR-VL 200 dpi 28/53, 300 dpi 31/36, Tesseract 66/95,
+Apple Vision 115/125; so scans are read at 300 dpi. Tesseract reads polytonic Greek better.
+
+Ten excerpts: 26 word errors/1000, anchored 28/29, headings 5/5 (1 false), breaks 85/89 found,
+85/85 real. Born-digital passes. Scans pass only for descartes (7.2) and epvern (1.3); gaps:
+manual 15, antro 15, metaf 12, timeo 39 (mostly Greek), epgen 48 (italic Latin), Latin
+reader with margins 243 (macrons; Paddle and Tesseract both misread them).
+
 ## Stages
 1. Ten two-page excerpts (`scratch/newpath/`: `make_set.py`, `set/`, `ref/`).
 2. One chapter. 3. One whole book. 4. Several books. Then `convert` and the Books page.

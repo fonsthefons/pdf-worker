@@ -7,6 +7,7 @@ heads, Greek, and words that are no word at all.
 """
 
 import difflib
+import json
 import re
 import tempfile
 import unicodedata
@@ -22,6 +23,7 @@ from toolbox.text import config
 from toolbox.text._vendor.spylls.hunspell import Dictionary
 
 from pdf_worker import consensus, spreads
+from pdf_worker.bilingual import WORDS_KEY
 from pdf_worker.document import open_pdf
 from pdf_worker.fixes import SPELL_LANGUAGES, _words
 from pdf_worker.note_numbers import SUPERSCRIPT_RE, from_sup
@@ -50,7 +52,11 @@ _PICTURES = {"image", "figure", "chart"}
 _WIDE = 0.4  # of the page width: a block of the main column
 # Greek letters; not the spacing marks and punctuation of the Greek blocks.
 _GREEK_RE = re.compile("[\u0370-\u037d\u0386\u0388-\u03ff\u1f00-\u1fbc\u1fc2-\u1ffc]+")
+# A Greek word with its elision mark, as Tesseract writes it.
+_GREEK_WORD_RE = re.compile(f"(?:{_GREEK_RE.pattern})[’᾽']?")
 _GREEK_DPI, _GREEK_ALIKE = 200, 0.6
+# A broken Greek layer: this many words of over this many letters (words glued together).
+_GLUED_GREEK, _GLUED_WORDS, _GREEK_WHOLE = 17, 3, 15
 # Markup in Paddle's text that is never a word: LaTeX, HTML tags, commands, references.
 _MARKUP_RE = re.compile(r"\$[^$\n]*\$|<[^>]*>|\\[A-Za-z]+|\[\^[^\]]*\]")
 _WORD_RE = re.compile(r"[^\W\d_¹²³⁰⁴-⁹]+")
@@ -98,14 +104,16 @@ def prepare(
                 pages = list(range(doc.page_count))
                 rows = paddle_pages(book.pdf, pages, progress, on_page, dpi=_PADDLE_DPI)
                 rows, book.columns = _read_columns(doc, rows, Path(tmp), progress)
-                rows = [
-                    relabel_headings(relabel_notes(row)) for row in drop_running_heads(rows)
-                ]
+                rows = [relabel_headings(relabel_notes(row)) for row in drop_running_heads(rows)]
                 rows = [{**row, "no_styles": True} for row in rows]  # the old layer's
                 language = language or text_settings(rows)[0]
                 book.greek = _read_greek(doc, rows, language)
                 book.words = _vote_words(doc, rows, language)
                 book.rows = rows
+            elif greek := _fix_greek_layer(doc):
+                book.greek = greek
+                book.pdf = Path(tmp) / f"greek-{pdf_path.name}"
+                doc.save(book.pdf, garbage=1, deflate=True, no_new_id=True)
         yield book
 
 
@@ -189,7 +197,7 @@ def _read_columns(
         crops.save(path, garbage=3, deflate=True, no_new_id=True)
         indexes = list(range(crops.page_count))
         read = {r["page"]: r for r in paddle_pages(path, indexes, progress, dpi=_PADDLE_DPI)}
-        for n, (k, table, boundary, clips) in enumerate(found):
+        for n, (k, table, boundary, _) in enumerate(found):
             whole = (0, 0, rows[k]["width"], rows[k]["height"])
             columns = [_placed(read.get(2 * n + side), whole) for side in (0, 1)]
             x0, _, x1, _ = table["bbox"]
@@ -322,9 +330,7 @@ def drop_running_heads(rows: list[dict]) -> list[dict]:
 def relabel_headings(row: dict) -> dict:
     """``row`` with the subheadings Paddle labelled "text" made titles: one short line with
     no closing punctuation, set off from the text above and narrower than it."""
-    blocks = [
-        b for b in row["blocks"] if b.get("label") == "text" and len(b.get("bbox", [])) == 4
-    ]
+    blocks = [b for b in row["blocks"] if b.get("label") == "text" and len(b.get("bbox", [])) == 4]
     if len(blocks) < 3:
         return row
     heights = sorted(
@@ -470,6 +476,107 @@ def _read_greek(doc: pymupdf.Document, rows: list[dict], language: str) -> int:
     return changed
 
 
+# -- a text layer's broken Greek ---------------------------------------------------------------
+
+
+def respell_greek(token: str, theirs: list[str]) -> str | None:
+    """``token`` with its stretch of Greek spelled as the run of Tesseract's words
+    (``theirs``) that is it: the stretch may be several words glued, or wrongly accented.
+    What is around it (punctuation, note numbers, glued Latin words) stays. None when no
+    run is alike enough."""
+
+    def base(word: str) -> str:
+        return "".join(_GREEK_RE.findall(consensus.strip_accents(word.lower())))
+
+    token = unicodedata.normalize("NFC", token)
+    found = list(_GREEK_RE.finditer(token))
+    if not found:
+        return None
+    first, last = found[0].start(), found[-1].end()
+    ours, best = base(token), (_GREEK_ALIKE, None)
+    for i in range(len(theirs)):
+        joined = ""
+        for j in range(i, len(theirs)):
+            joined += base(theirs[j])
+            if len(joined) > len(ours) * 1.3:
+                break
+            ratio = difflib.SequenceMatcher(None, ours, joined, autojunk=False).ratio()
+            if ratio > best[0]:
+                best = (ratio, theirs[i : j + 1])
+    parts = best[1]
+    if parts is None:
+        return None
+    # Every Greek word longer than an article carries an accent: "συμβε βηκός" is no split.
+    if len(parts) > 1 and any(
+        len(p) > 3 and p.lower() == consensus.strip_accents(p.lower()) for p in parts
+    ):
+        return None
+    # A short word's letters are believed over Tesseract's, unless it carries the broken
+    # fonts' false "ῖ".
+    got = base("".join(parts))
+    if len(ours) <= _GREEK_WHOLE and got != ours and ("ῖ" not in token or len(got) != len(ours)):
+        return None
+    new = " ".join(parts)
+    before, after = token[:first], token[last:]
+    if before[-1:].isalpha():
+        new = " " + new
+    if after[:1].isalpha():
+        new += " "
+    return before + new + after
+
+
+def _fix_greek_layer(doc: pymupdf.Document) -> int:
+    """When the layer's Greek is broken (words glued together by a font without real
+    spaces), read each line with Greek again with Tesseract and store its words on the
+    page (``bilingual.apply_words`` puts them in). Returns the words changed."""
+    pages = {}
+    for page in doc:
+        words = [w for w in page.get_text("words") if _GREEK_RE.search(w[4])]
+        if words:
+            pages[page.number] = words
+    glued = sum(
+        len("".join(_GREEK_RE.findall(w[4]))) > _GLUED_GREEK
+        for words in pages.values()
+        for w in words
+    )
+    if glued < _GLUED_WORDS:
+        return 0
+    try:
+        tesseract = tesseract_path()
+    except OcrEngineMissingError:
+        return 0
+    if "grc" not in available_languages():
+        return 0
+
+    changed = 0
+    for number, words in pages.items():
+        page = doc.load_page(number)
+        lines: dict[tuple, list] = {}
+        for w in words:
+            lines.setdefault((w[5], w[6]), []).append(w)
+        found = []
+        for line in lines.values():
+            box = pymupdf.Rect(line[0][:4])
+            for w in line[1:]:
+                box |= pymupdf.Rect(w[:4])
+            pix = page.get_pixmap(dpi=_GREEK_DPI, clip=box + (-2, -2, 2, 2), colorspace="gray")
+            out = run_tesseract(
+                tesseract,
+                ["stdin", "stdout", "-l", "grc", "--psm", "7", "--dpi", str(_GREEK_DPI)],
+                pix.tobytes("png"),
+            )
+            theirs = unicodedata.normalize("NFC", out.decode("utf-8", errors="replace"))
+            theirs = _GREEK_WORD_RE.findall(theirs)
+            for w in line:
+                new = respell_greek(w[4], theirs)
+                if new and new != unicodedata.normalize("NFC", w[4]):
+                    found.append([*w[:4], w[4], new])
+        if found:
+            doc.xref_set_key(page.xref, WORDS_KEY, pymupdf.get_pdf_str(json.dumps(found)))
+            changed += len(found)
+    return changed
+
+
 # -- words that are no word -----------------------------------------------------------------
 
 
@@ -484,6 +591,21 @@ def _distance(a: str, b: str) -> int:
     return previous[-1]
 
 
+_BROKEN_RE = re.compile(r"(?<![\w-])([^\W\d_]{2,})-\s?([^\W\d_]{2,})(?![\w-])")
+
+
+def join_hyphens(text: str, known: Callable[[str], bool]) -> str:
+    """``text`` with line-break hyphens the reader kept ("natura-leza") taken out: the
+    joined form is a word and the two halves are not both words."""
+
+    def join(m: re.Match) -> str:
+        a, b = m.groups()
+        broken = b.islower() and known(a + b) and not (known(a) and known(b))
+        return a + b if broken else m.group()
+
+    return _BROKEN_RE.sub(join, text)
+
+
 def vote_words(
     texts: list[str],
     readings: list[list[str]],
@@ -492,23 +614,36 @@ def vote_words(
 ) -> tuple[list[str], int]:
     """A page's block ``texts`` with each rare non-word replaced by the only ``known``
     word the other readings have at its place, when it is a letter or two away; and how
-    many changed. Known words, numbers, Greek, markup and broken words stay."""
+    many changed. Known words, numbers, Greek and markup stay; broken words are joined."""
+    texts = [join_hyphens(text, known) for text in texts]
     ours = []  # (block, match)
     for b, text in enumerate(texts):
         masked = _MARKUP_RE.sub(lambda m: " " * len(m.group()), text)
         ours += [(b, m) for m in _WORD_RE.finditer(masked)]
     words = [m.group().lower() for _, m in ours]
     votes: list[list[str]] = [[] for _ in ours]
+    spaced: dict[int, str] = {}  # a glued non-word -> the two words another reading sees
     for reading in readings:
         lowered = [w.lower() for w in reading]
         matcher = difflib.SequenceMatcher(None, words, lowered, autojunk=False)
         for op, i1, i2, j1, j2 in matcher.get_opcodes():
+            if op == "replace" and i2 - i1 == 1 and j2 - j1 == 2:
+                pair = lowered[j1:j2]
+                if "".join(pair) == words[i1] and not known(words[i1]) and all(map(known, pair)):
+                    spaced[i1] = (
+                        f"{ours[i1][1].group()[: len(pair[0])]} "
+                        + (ours[i1][1].group()[len(pair[0]) :])
+                    )
             if op == "replace" and i2 - i1 == j2 - j1:
                 for k in range(i2 - i1):
                     votes[i1 + k].append(lowered[j1 + k])
     out, changed = list(texts), 0
-    for (b, m), theirs in reversed(list(zip(ours, votes, strict=True))):
+    for k, ((b, m), theirs) in reversed(list(enumerate(zip(ours, votes, strict=True)))):
         old = m.group()
+        if k in spaced:
+            out[b] = out[b][: m.start()] + spaced[k] + out[b][m.end() :]
+            changed += 1
+            continue
         real = {word for word in theirs if known(word)}
         if len(real) != 1:
             continue
