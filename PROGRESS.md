@@ -15,6 +15,11 @@
 - Done since (PRs #169, #170): review fixes; lost or handwritten pages from Apple Vision;
   EPUB and Books page flow checked; marks help Ratzinger.
 - Next: score the two whole scans (`np-books`), Copleston (`np-copl`).
+- **Resumed:** false "ῦ" in broken Greek fixed, tested (580 fast tests pass) and merged.
+  Both jobs were still running; `src/` in this checkout stays unchanged until they end.
+  Copleston is queued after it (`scratch/newpath/after_books.py`, log `np-copl-queued`).
+  If the book job died, from the repo root (cached pages are reused):
+  `../toolbox/scripts/run_logged.py np-books .venv/bin/python scratch/newpath/stage2.py philosophy platon`
 
 ## UI/CLI parity: one book build (2026-12-04, branch `feature/ui-cli-parity`, plan step P2)
 - `inbox.build_book`: the book build's options and pre-steps (layout model, Paddle rows,

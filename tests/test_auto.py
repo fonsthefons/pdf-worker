@@ -137,6 +137,9 @@ def test_respell_greek_splits_glued_words_and_keeps_punctuation():
     assert auto.respell_greek("φυχήἐστινἐντελέχεια,", theirs) == "ψυχή ἐστιν ἐντελέχεια,"
     assert auto.respell_greek("λόγος", theirs) is None
     assert auto.respell_greek("ψυχήes", theirs) == "ψυχή es"
+    # A broken font's false "ῦ" gives way to another vowel, never to a consonant.
+    assert auto.respell_greek("περῦ", ["περὶ"]) == "περὶ"
+    assert auto.respell_greek("περῦ", ["περν"]) is None
 
 
 def test_vote_replaces_only_non_words_both_engines_read_alike():
