@@ -29,9 +29,11 @@ TRANSLATED_BY = {
 # "Traducción de MANUEL SACRISTÁN", "TRADUCCIONES, ... Y NOTAS POR M. ÁNGELES DURÁN".
 # The name must be capitalised, so "las traducciones de este volumen" is no match.
 _TRANSLATOR_RE = re.compile(
-    r"(?i:\b(?:traducci[oó]n(?:es)?|traducido|tradução|translat(?:ed|ion)|"
+    # "traducciones" credits only before a comma ("TRADUCCIONES, ... POR"), never "de las
+    # obras de Platón"; a bracket between means a reference, not a credit.
+    r"(?i:\b(?:traducci[oó]n\b|traducciones(?=\s*,)|traducido|tradução|translat(?:ed|ion)|"
     r"übersetz(?:t|ung)|tradu(?:ction|it)|traduzione))"
-    r"[^.:;]{0,60}?\b(?i:de|por|by|von|par|di)\s+([A-ZÀ-Þ][^,;()]{2,80})"
+    r"[^.:;()]{0,60}?\b(?i:de|por|by|von|par|di)\s+([A-ZÀ-Þ][^,;()]{2,80})"
 )
 _JUNK_RE = re.compile(r"[\^$\\{}]")
 _SMALL_WORDS = {"Y", "E", "De", "Del", "La", "And", "Von", "Van", "Und", "Et", "Di"}
