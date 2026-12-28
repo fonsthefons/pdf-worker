@@ -23,7 +23,7 @@ from toolbox.ocr.tesseract import run as run_tesseract
 from toolbox.text import config
 from toolbox.text._vendor.spylls.hunspell import Dictionary
 
-from pdf_worker import consensus, spreads
+from pdf_worker import consensus, marks, spreads
 from pdf_worker.bilingual import OWN_WORDS_KEY
 from pdf_worker.document import open_pdf
 from pdf_worker.fixes import SPELL_LANGUAGES, _words
@@ -125,7 +125,19 @@ def prepare(
                 book.greek = greek
                 book.pdf = Path(tmp) / f"greek-{pdf_path.name}"
                 doc.save(book.pdf, garbage=1, deflate=True, no_new_id=True)
+                if not book.spreads:  # marks are looked for beside the PDF built from
+                    _take_marks(pdf_path, book.pdf)
         yield book
+
+
+def _take_marks(original: Path, copy: Path) -> None:
+    """The original's marks beside its repaired ``copy`` (same pages and lines), in the
+    temporary folder."""
+    given = marks.default_marks_path(original)
+    if given.exists():
+        loaded = marks.load(given, original)
+        loaded.pdf = marks.pdf_info(copy)
+        marks.save(marks.default_marks_path(copy), loaded)
 
 
 # -- pages the model cannot read --------------------------------------------------------------

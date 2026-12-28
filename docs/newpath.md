@@ -47,6 +47,24 @@ Ten excerpts: 26 word errors/1000, anchored 28/29, headings 5/5 (1 false), break
 manual 15, antro 15, metaf 12, timeo 39 (mostly Greek), epgen 48 (italic Latin), Latin
 reader with margins 243 (macrons; Paddle and Tesseract both misread them).
 
+## Chapters and whole books (`scratch/newpath/stage2.py NAME`, `marked.py NAME [--no-marks]`)
+| Book | Word errors/1000 | Breaks found / real | Notes |
+|---|---|---|---|
+| Ratzinger, digital, whole | 0.3 (22+1 of 91,628) | 476/485, 476/476 | none in body |
+| Ratzinger with marks | 0.2 (15+1) | 487/488, 487/500 | marks help |
+| Philosophy, scan, 30 pages | ~12.6 (112+73 of 14,693; ~10.6 real) | 76/78, 76/76 | none in body |
+| Plato, scan, 30 pages | body ~40; most "missing" notes are other pages' | 430/431, 430/431 | margin marks garble some speaker lines |
+| Copleston, digital, whole (before the Greek repair) | ~15 (broken Greek layer) | 1317/1372, 1317/1378 | 5 note words in body |
+
+Scans are over the bar of 10. Born-digital passes, except books with a broken text layer.
+
+## Other document kinds (PR #166-#170)
+Slides, course guide, exam, BibleWorks Greek notes, Gredos digital: compiled and looked at.
+EPUB from the same build: note links resolve. Books page flow from an empty folder: works.
+Handwritten scans: the page model loses or invents words; a page is taken from Apple Vision
+when that has clearly fewer unknown words or the model lost it. Handwriting stays well
+below the bar: treat it as a searchable draft, not clean text.
+
 ## Stages
 1. Ten two-page excerpts (`scratch/newpath/`: `make_set.py`, `set/`, `ref/`).
 2. One chapter. 3. One whole book. 4. Several books. Then `convert` and the Books page.
