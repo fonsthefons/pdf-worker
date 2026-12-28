@@ -12,8 +12,9 @@
   notes render well.
 - Running: `stage2.py philosophy platon` (whole scans, ~6 h, log
   `scratch/logs/np-books.log`; pages cached, rerunning resumes).
-- Next: score the two books; Copleston rerun with the Greek repair; marks vs no marks on
-  the four marked books; EPUB check; scans without text (Lat homework, ISE summaries).
+- Done since (PRs #169, #170): review fixes; lost or handwritten pages from Apple Vision;
+  EPUB and Books page flow checked; marks help Ratzinger.
+- Next: score the two whole scans (`np-books`), Copleston (`np-copl`).
 
 ## UI/CLI parity: one book build (2026-12-04, branch `feature/ui-cli-parity`, plan step P2)
 - `inbox.build_book`: the book build's options and pre-steps (layout model, Paddle rows,
