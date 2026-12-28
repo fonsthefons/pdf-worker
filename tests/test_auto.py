@@ -139,7 +139,7 @@ def test_vote_replaces_only_non_words_both_engines_read_alike():
     counts = Counter(w.lower() for w in text.split())
     out, changed = auto.vote_words([text], [reading, reading], known, counts)
     assert out == [text.replace("parce", "parte")] and changed == 1
-    other = ["la", "parle"]
+    other = ["la", "cosa"]  # two different real words offered: left alone
     assert auto.vote_words(["la parce"], [["la", "parte"], other], known, counts)[1] == 0
 
 

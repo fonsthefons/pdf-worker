@@ -40,10 +40,12 @@ _TABLE_AREA, _PROSE_CELL, _PROSE_SHARE = 0.4, 30, 0.5
 _CELL_RE = re.compile(r"<td[^>]*>(.*?)</td>", re.DOTALL)
 _INK = 200  # grey levels below this are ink (a coloured rule is light)
 _RULE, _EMPTY, _GUTTER = 0.7, 0.005, 0.015  # shares of the height, the height, the width
-_CROP_DPI = 200
 _KEPT = 0.6  # of a table's distinct words the two crops must still have
 _EDGE = 0.12  # of the page height: where running heads and feet are
 _HEAD_WORDS = 10
+_HEADING_WORDS = 10
+_PADDLE_DPI = 300  # fewer invented and misread words than the worker's 200
+_RULE_DPI = 150
 _PICTURES = {"image", "figure", "chart"}
 _WIDE = 0.4  # of the page width: a block of the main column
 # Greek letters; not the spacing marks and punctuation of the Greek blocks.
@@ -93,9 +95,12 @@ def prepare(
             book.spreads = sum(sheet.cut for sheet in sheets)
         with open_pdf(book.pdf) as doc:
             if is_scan(doc):
-                rows = paddle_pages(book.pdf, list(range(doc.page_count)), progress, on_page)
+                pages = list(range(doc.page_count))
+                rows = paddle_pages(book.pdf, pages, progress, on_page, dpi=_PADDLE_DPI)
                 rows, book.columns = _read_columns(doc, rows, Path(tmp), progress)
-                rows = [relabel_notes(row) for row in drop_running_heads(rows)]
+                rows = [
+                    relabel_headings(relabel_notes(row)) for row in drop_running_heads(rows)
+                ]
                 rows = [{**row, "no_styles": True} for row in rows]  # the old layer's
                 language = language or text_settings(rows)[0]
                 book.greek = _read_greek(doc, rows, language)
@@ -159,18 +164,22 @@ def _read_columns(
         page = doc.load_page(row["page"])
         zoom = row["width"] / page.rect.width
         x0, y0, x1, y1 = table["bbox"]
-        pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), colorspace=pymupdf.csGRAY)
+        # The rule finder's tolerances are in pixels: always look at the same resolution.
+        look = pymupdf.Rect(x0, y0, x1, y1) / zoom
+        pix = page.get_pixmap(dpi=_RULE_DPI, clip=look, colorspace=pymupdf.csGRAY)
         gray = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.stride)
-        boundary = column_boundary(gray[int(y0) : int(y1), int(x0) : int(x1)])
+        boundary = column_boundary(gray[:, : pix.width])
         if boundary is None:
             continue
-        boundary += int(x0)
+        boundary = x0 + boundary * (x1 - x0) / pix.width
         top, bottom = max(y0 - 8, 0), min(y1 + 8, row["height"])
         clips = [(0, top, boundary - 4, bottom), (boundary + 4, top, row["width"], bottom)]
         for clip in clips:
+            # The column alone on a page of the full size: cropped to its own box the
+            # layout model reads it as one block and the paragraphs are lost.
             rect = pymupdf.Rect(*(v / zoom for v in clip))
-            crop = crops.new_page(width=rect.width, height=rect.height)
-            crop.insert_image(crop.rect, pixmap=page.get_pixmap(dpi=_CROP_DPI, clip=rect))
+            crop = crops.new_page(width=page.rect.width, height=page.rect.height)
+            crop.insert_image(rect, pixmap=page.get_pixmap(dpi=_PADDLE_DPI, clip=rect))
         found.append((k, table, boundary, clips))
     rows = list(rows)
     rebuilt = set()
@@ -178,9 +187,11 @@ def _read_columns(
         path = work / "columns.pdf"
         # The same bytes each run: Paddle's readings are cached by the file's hash.
         crops.save(path, garbage=3, deflate=True, no_new_id=True)
-        read = {r["page"]: r for r in paddle_pages(path, list(range(crops.page_count)), progress)}
+        indexes = list(range(crops.page_count))
+        read = {r["page"]: r for r in paddle_pages(path, indexes, progress, dpi=_PADDLE_DPI)}
         for n, (k, table, boundary, clips) in enumerate(found):
-            columns = [_placed(read.get(2 * n + side), clips[side]) for side in (0, 1)]
+            whole = (0, 0, rows[k]["width"], rows[k]["height"])
+            columns = [_placed(read.get(2 * n + side), whole) for side in (0, 1)]
             x0, _, x1, _ = table["bbox"]
             narrow = int(boundary - x0 > x1 - boundary)
             merged = merge_columns(table, columns[narrow], columns[1 - narrow])
@@ -303,6 +314,50 @@ def drop_running_heads(rows: list[dict]) -> list[dict]:
         {**row, "blocks": [b for b in row["blocks"] if not running(b, row.get("height") or 0)]}
         for row in rows
     ]
+
+
+# -- subheadings read as text ------------------------------------------------------------------
+
+
+def relabel_headings(row: dict) -> dict:
+    """``row`` with the subheadings Paddle labelled "text" made titles: one short line with
+    no closing punctuation, set off from the text above and narrower than it."""
+    blocks = [
+        b for b in row["blocks"] if b.get("label") == "text" and len(b.get("bbox", [])) == 4
+    ]
+    if len(blocks) < 3:
+        return row
+    heights = sorted(
+        (b["bbox"][3] - b["bbox"][1]) / max(clean_text(b.get("text", "")).count("\n") + 1, 1)
+        for b in blocks
+        if len(clean_text(b.get("text", "")).split()) <= _HEADING_WORDS
+    )
+    if not heights:
+        return row
+    line = heights[0]  # the shortest short block: one line of type
+    column = max(b["bbox"][2] - b["bbox"][0] for b in blocks)
+    ordered = sorted(row["blocks"], key=lambda b: (b.get("bbox") or [0, 0])[1])
+    titles = set()
+    for above, block, below in zip(ordered, ordered[1:], ordered[2:], strict=False):
+        text = clean_text(block.get("text", "")).strip()
+        if (
+            block not in blocks
+            or below.get("label") != "text"
+            or "\n" in text
+            or not 2 <= len(text.split()) <= _HEADING_WORDS
+            or not (text[0].isupper() or text[0].isdigit())
+            or not text[-1].isalpha()
+        ):
+            continue
+        x0, y0, x1, y1 = block["bbox"]
+        if y1 - y0 < line * 1.5 and x1 - x0 < column * 0.75 and y0 - above["bbox"][3] > line * 0.8:
+            titles.add(id(block))
+    return {
+        **row,
+        "blocks": [
+            {**b, "label": "paragraph_title"} if id(b) in titles else b for b in row["blocks"]
+        ],
+    }
 
 
 # -- notes read as text ----------------------------------------------------------------------
@@ -435,8 +490,8 @@ def vote_words(
     known: Callable[[str], bool],
     counts: Counter,
 ) -> tuple[list[str], int]:
-    """A page's block ``texts`` with each rare non-word replaced by the word every other
-    reading has at its place, when that is a ``known`` word a letter or two away; and how
+    """A page's block ``texts`` with each rare non-word replaced by the only ``known``
+    word the other readings have at its place, when it is a letter or two away; and how
     many changed. Known words, numbers, Greek, markup and broken words stay."""
     ours = []  # (block, match)
     for b, text in enumerate(texts):
@@ -453,9 +508,20 @@ def vote_words(
                     votes[i1 + k].append(lowered[j1 + k])
     out, changed = list(texts), 0
     for (b, m), theirs in reversed(list(zip(ours, votes, strict=True))):
-        if not readings or len(theirs) != len(readings) or len(set(theirs)) != 1:
+        old = m.group()
+        real = {word for word in theirs if known(word)}
+        if len(real) != 1:
             continue
-        old, new = m.group(), theirs[0]
+        new = real.pop()
+        if known(old) and not (
+            # A real word can still be a misreading ("inventatur"): both other engines
+            # say another, which the book uses elsewhere, and it uses this one only here.
+            len(theirs) == len(readings) >= 2
+            and len(set(theirs)) == 1
+            and counts[old.lower()] == 1
+            and counts[new] >= _RARE
+        ):
+            continue
         before, after = texts[b][: m.start()], texts[b][m.end() :]
         if (
             len(old) < _MIN_LETTERS
@@ -472,8 +538,6 @@ def vote_words(
                 and len(unicodedata.normalize("NFD", new))
                 < len(unicodedata.normalize("NFD", old.lower()))
             )
-            or known(old)
-            or not known(new)
         ):
             continue
         out[b] = out[b][: m.start()] + consensus.same_case(new, old) + out[b][m.end() :]
@@ -521,7 +585,9 @@ def _vote_words(doc: pymupdf.Document, rows: list[dict], language: str) -> int:
         if not blocks:
             continue
         gray = consensus.page_image(doc.load_page(row["page"]))
-        readings = [consensus.tesseract_words(gray, tesseract, code)]
+        # With Latin beside the book's language: scholarly books quote it in italics.
+        codes = f"{code}+lat" if code != "lat" and "lat" in available_languages() else code
+        readings = [consensus.tesseract_words(gray, tesseract, codes)]
         if consensus.vision_available():
             readings.append(consensus.vision_words(gray, [code]))
         texts, n = vote_words([b["text"] for b in blocks], readings, known, counts)

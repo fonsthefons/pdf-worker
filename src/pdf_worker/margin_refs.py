@@ -36,6 +36,7 @@ _DPI = 300
 MIN_SHARE = 0.2  # of a book's pages with margin references, for ``in_book``
 _MARK_RE = re.compile(r"^(\d{1,4})?([a-e])?$")
 _NORM_RE = re.compile(r"[^\w]+")
+_LIST_LABEL_RE = re.compile(r"\d{1,3}[.)]")
 # Editions that print the references in the text, in brackets ("[22b]"). OCR reads
 # old-style figures as letters ("[3oc]", "[I7b]"), Greek OCR as Greek letters, and the
 # opening bracket as a parenthesis ("(8ob]").
@@ -708,6 +709,10 @@ def mark_paddle_blocks(
                     drop.add(j1 + k)
             elif op in ("replace", "delete"):
                 to_theirs[i1 + k] = min(j1 + k, j2 - 1) if j2 > j1 else j1
+    # A hanging list number ("1.", "2)") stands outside the column too, but no section
+    # mark ends that way: never take it out of the text.
+    raw = [w for text in texts for w in text.split()]
+    drop = {j for j in drop if not _LIST_LABEL_RE.fullmatch(raw[j])}
     marks = []
     for mark in scan.marks:
         first = next(

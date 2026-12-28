@@ -170,6 +170,7 @@ def paddle_pages(
     pages: list[int],
     progress: bool = False,
     on_page: Callable[[int, int], None] | None = None,
+    dpi: int | None = None,
 ) -> list[dict]:
     """Paddle's blocks for ``pages`` (0-based), one row per page as the worker writes it.
 
@@ -181,9 +182,10 @@ def paddle_pages(
 
     def run(python, missing, results, work, report):
         with _mlx_server(python, progress) as server:
-            _run_worker(python, pdf_path, missing, results, work, server, progress, report)
+            _run_worker(python, pdf_path, missing, results, work, server, progress, report, dpi)
 
-    rows = _cached_rows(_pages_cache(pdf_path), pages, on_page, run)
+    model = f"{MODEL}@{dpi}" if dpi else MODEL  # another resolution reads differently
+    rows = _cached_rows(_pages_cache(pdf_path, model), pages, on_page, run)
     return [rows[p] for p in pages if p in rows]
 
 
