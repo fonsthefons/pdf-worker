@@ -24,7 +24,7 @@ from toolbox.text import config
 from toolbox.text._vendor.spylls.hunspell import Dictionary
 
 from pdf_worker import consensus, spreads
-from pdf_worker.bilingual import WORDS_KEY
+from pdf_worker.bilingual import OWN_WORDS_KEY
 from pdf_worker.document import open_pdf
 from pdf_worker.fixes import SPELL_LANGUAGES, _words
 from pdf_worker.note_numbers import SUPERSCRIPT_RE, from_sup
@@ -47,6 +47,9 @@ _KEPT = 0.6  # of a table's distinct words the two crops must still have
 _EDGE = 0.12  # of the page height: where running heads and feet are
 _HEAD_WORDS = 10
 _HEADING_WORDS = 10
+_COUNTER_REACH = 25  # lines: counters the reader missed
+_SHORT_RUN = 8  # pages: too few for running heads to repeat
+_NOTE_LIKE_RE = re.compile(r"\s*(?:[*†]|(?:Ibid|Cf)\b|\d{1,3}[.)]\s)")
 _INVENTED = 6  # letters of a word worth overruling
 _PADDLE_DPI = 300  # fewer invented and misread words than the worker's 200
 _RULE_DPI = 150
@@ -263,14 +266,22 @@ def _reading_order(block: dict) -> float:
     return (y0 + y1) / 2 if block.get("label") == "aside_text" else y0
 
 
-def _without_counters(text: str) -> str:
-    """Line counters read into the text: at a line's start or end."""
+def _without_counters(text: str, numbers: list[int] = []) -> str:  # noqa: B006
+    """Line counters read into the text: at a line's start or end. ``numbers``: the page's
+    counters beside the text; a number far from them is the text's own ("Mt 5")."""
+
+    def counter(word: str) -> bool:
+        return _is_counter(word) and (
+            not numbers
+            or min(numbers) - _COUNTER_REACH <= int(word) <= max(numbers) + _COUNTER_REACH
+        )
+
     lines = []
     for line in text.split("\n"):
         words = line.split(" ")
-        if len(words) > 1 and _is_counter(words[-1]):
+        if len(words) > 1 and counter(words[-1]):
             words = words[:-1]
-        if len(words) > 1 and _is_counter(words[0]):
+        if len(words) > 1 and counter(words[0]):
             words = words[1:]
         lines.append(" ".join(words))
     return "\n".join(lines)
@@ -285,6 +296,7 @@ def margin_column(row: dict, rebuilt: bool = False) -> dict:
     ]
     if len(counters) < 2 and not rebuilt:
         return row
+    numbers = [int(b["text"].strip()) for b in counters]
     wide = [b for b in blocks if b["bbox"][2] - b["bbox"][0] > row["width"] * _WIDE]
     left = min((b["bbox"][0] for b in wide), default=0)
     right = max((b["bbox"][2] for b in wide), default=row["width"])
@@ -296,7 +308,7 @@ def margin_column(row: dict, rebuilt: bool = False) -> dict:
             if block["bbox"][0] >= right or block["bbox"][2] <= left:
                 block = {**block, "label": "aside_text"}
             else:
-                block = {**block, "text": _without_counters(block.get("text", ""))}
+                block = {**block, "text": _without_counters(block.get("text", ""), numbers)}
         out.append(block)
     return {**row, "blocks": sorted(out, key=_reading_order)}
 
@@ -306,11 +318,19 @@ def margin_column(row: dict, rebuilt: bool = False) -> dict:
 
 def drop_running_heads(rows: list[dict]) -> list[dict]:
     """Without the short "header" and "footer" blocks at the top and foot of a page: the
-    repetition rule (``paddle_book.furniture``) misses them in a short run of pages."""
+    repetition rule (``paddle_book.furniture``) misses them in a short run of pages. In a
+    longer one only a text repeated on two pages goes (a cast line under a title stays)."""
+
+    def key(block: dict) -> str:
+        return re.sub(r"[\W\d_]+", "", clean_text(block.get("text", ""))).lower()
+
+    pages = Counter(k for row in rows for k in {key(b) for b in row["blocks"]})
 
     def running(block: dict, height: float) -> bool:
         text = clean_text(block.get("text", "")).strip()
         if len(block.get("bbox", [])) != 4 or len(text.split()) > _HEAD_WORDS:
+            return False
+        if len(rows) >= _SHORT_RUN and pages[key(block)] < 2:
             return False
         if block.get("label") == "header":
             return block["bbox"][3] <= height * _EDGE
@@ -318,6 +338,7 @@ def drop_running_heads(rows: list[dict]) -> list[dict]:
             block.get("label") == "footer"
             and block["bbox"][1] >= height * (1 - _EDGE)
             and relabel(block, text) != "footnote"
+            and not _NOTE_LIKE_RE.match(text)
         )
 
     return [
@@ -433,7 +454,11 @@ def greek_words(texts: list[str], theirs: list[str]) -> tuple[list[str], int]:
             continue
         j = j1
         for i in range(i1, i2):
-            alike = [(difflib.SequenceMatcher(None, a[i], b[k]).ratio(), -k) for k in range(j, j2)]
+            alike = [
+                (difflib.SequenceMatcher(None, a[i], b[k]).ratio(), -k)
+                for k in range(j, j2)
+                if len(b[k]) >= 0.8 * len(a[i])
+            ]
             ratio, k = max(alike, default=(0, 0))
             if ratio >= _GREEK_ALIKE:
                 taken[i] = theirs[-k]
@@ -495,6 +520,9 @@ def respell_greek(token: str, theirs: list[str]) -> str | None:
     if not found:
         return None
     first, last = found[0].start(), found[-1].end()
+    # Punctuation or a note number inside would be lost: leave such a token.
+    if any(c.isdigit() or c in ",;:.!?()[]" for c in token[first:last]):
+        return None
     ours, best = base(token), (_GREEK_ALIKE, None)
     for i in range(len(theirs)):
         joined = ""
@@ -516,6 +544,8 @@ def respell_greek(token: str, theirs: list[str]) -> str | None:
     # A short word's letters are believed over Tesseract's, unless it carries the broken
     # fonts' false "ῖ".
     got = base("".join(parts))
+    if len(got) < 0.9 * len(ours):
+        return None
     if len(ours) <= _GREEK_WHOLE and got != ours and ("ῖ" not in token or len(got) != len(ours)):
         return None
     new = " ".join(parts)
@@ -583,7 +613,7 @@ def _fix_font_greek(doc: pymupdf.Document) -> int:
                             box |= pymupdf.Rect(c["bbox"])
                         found.append([*box, old, new])
         if found:
-            doc.xref_set_key(page.xref, WORDS_KEY, pymupdf.get_pdf_str(json.dumps(found)))
+            doc.xref_set_key(page.xref, OWN_WORDS_KEY, pymupdf.get_pdf_str(json.dumps(found)))
             changed += len(found)
     return changed
 
@@ -649,7 +679,7 @@ def _fix_greek_layer(doc: pymupdf.Document) -> int:
                 if new and new != unicodedata.normalize("NFC", w[4]):
                     found.append([*w[:4], w[4], new])
         if found:
-            doc.xref_set_key(page.xref, WORDS_KEY, pymupdf.get_pdf_str(json.dumps(found)))
+            doc.xref_set_key(page.xref, OWN_WORDS_KEY, pymupdf.get_pdf_str(json.dumps(found)))
             changed += len(found)
     return changed
 
@@ -705,10 +735,13 @@ def vote_words(
     words = [m.group().lower() for _, m in ours]
     votes: list[list[str]] = [[] for _ in ours]
     spaced: dict[int, str] = {}  # a glued non-word -> the two words another reading sees
+    agreed: set[int] = set()  # words an engine reads just the same
     for reading in readings:
         lowered = [w.lower() for w in reading]
         matcher = difflib.SequenceMatcher(None, words, lowered, autojunk=False)
         for op, i1, i2, j1, j2 in matcher.get_opcodes():
+            if op == "equal":
+                agreed.update(range(i1, i2))
             if op == "replace" and i2 - i1 == 1 and j2 - j1 == 2:
                 pair = lowered[j1:j2]
                 if "".join(pair) == words[i1] and not known(words[i1]) and all(map(known, pair)):
@@ -725,6 +758,8 @@ def vote_words(
         if k in spaced:
             out[b] = out[b][: m.start()] + spaced[k] + out[b][m.end() :]
             changed += 1
+            continue
+        if k in agreed:
             continue
         real = {word for word in theirs if known(word)}
         if len(real) != 1:

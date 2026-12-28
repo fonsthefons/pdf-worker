@@ -10,6 +10,7 @@ The kinds view (``/labels/N.json``, ``/doubtful.json``) shows each line's kind b
 book's style sheet (``pdf_worker.style_sheet``), matched again after every save.
 """
 
+import json
 import re
 import threading
 from dataclasses import asdict, replace
@@ -42,7 +43,12 @@ class Book:
         self.doc = doc
         self.path = Path(marks_path)
         self.info = marks.pdf_info(pdf_path)
-        rows = cached_rows(pdf_path)
+        saved = Path(pdf_path).parent / "auto-rows.json"  # inbox.AUTO_ROWS
+        rows = (
+            {r["page"]: r for r in json.loads(saved.read_text(encoding="utf-8"))}
+            if saved.exists()
+            else cached_rows(pdf_path)
+        )
         # Paddle reads only the books converted from its rows (scans); a half is a round
         # share that leaves out a few pages read for a test.
         self.paddle = rows if len(rows) >= doc.page_count / 2 else None

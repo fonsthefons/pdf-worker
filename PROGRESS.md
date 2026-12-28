@@ -1,13 +1,19 @@
 # Progress
 
-## New reading path (2026-12-28, branch `feature/newpath`)
+## New reading path (2026-12-28)
 - Plan, pass bar, stages and measured numbers: `docs/newpath.md` (read it first to resume).
   Test tools and data: `scratch/newpath/`.
-- Done: baseline on ten excerpts (PaddleOCR-VL 79 word errors/1000, Tesseract 166).
-- In progress: `auto.py` (`convert --ocr auto`), stage 1. Built, with row repairs,
-  `tidy.join_broken` and born-digital line numbers as margin references; ten excerpts
-  32.3 word errors/1000 (Paddle alone 105.4, same scorer). Open: Latin macrons/merged
-  words, epgen misreads; run: `run_baseline.py auto`.
+- Merged (PRs #163-#168): `auto.py`; `convert --ocr auto`; `process`/Books page default
+  `--engine auto`; notes at the page foot; split/glued/invented words; bullets; broken and
+  BibleWorks Greek.
+- Measured: Ratzinger (digital, whole) 23 word errors of 91,628; scanned philosophy
+  chapter ~11/1000 (bar 10), breaks 76/78; scanned Plato chapter breaks 430/431, notes
+  complete, margin marks still garble some speaker lines. Slides, guide, exam, Greek-font
+  notes render well.
+- Running: `stage2.py philosophy platon` (whole scans, ~6 h, log
+  `scratch/logs/np-books.log`; pages cached, rerunning resumes).
+- Next: score the two books; Copleston rerun with the Greek repair; marks vs no marks on
+  the four marked books; EPUB check; scans without text (Lat homework, ISE summaries).
 
 ## UI/CLI parity: one book build (2026-12-04, branch `feature/ui-cli-parity`, plan step P2)
 - `inbox.build_book`: the book build's options and pre-steps (layout model, Paddle rows,
