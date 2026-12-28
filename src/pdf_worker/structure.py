@@ -110,6 +110,8 @@ PARAGRAPH_BREAK = " "
 
 # A list item's label at the start of its text: a number, letter or bullet.
 # (Word's "o" bullet only from an Lbl: here it would take the word "o".)
+_BULLET_RE = re.compile("\\s*[•◦▪●‣]")
+_WORD_BULLET_RE = re.compile(r"\s*o\s+[A-ZÁÉÍÓÚÑ¿]")
 _LABEL_RE = re.compile(f"(?:{ITEM_RE.pattern}|[•◦▪●‣–·*-])\\s*")
 
 
@@ -661,6 +663,8 @@ class _State:
                 # straddles the small-type threshold, and an item's lines outside the tree
                 # (Chrome's print leaves an element's carried-over lines out of it).
                 kind = self.current.kind
+            if starts and self._word_bullet(text):
+                text = text.replace("o", "◦", 1)
             if starts or self.current.kind != kind:
                 yield from self._flush()
                 self.current = _Builder(kind=kind)
@@ -673,7 +677,19 @@ class _State:
         self.prev, self.prev_text = line, text
         self.break_next = False
 
+    def _word_bullet(self, text: str) -> bool:
+        """Word's second-level "o" bullet, after a sentence's end or another bullet."""
+        before = plain(self.prev_text or "").rstrip()
+        return bool(_WORD_BULLET_RE.match(plain(text))) and (
+            self.current.kind == "heading"
+            or before.endswith((".", ":", ";", "?"))
+            or bool(_WORD_BULLET_RE.match(before) or _BULLET_RE.match(before))
+        )
+
     def _starts_paragraph(self, body_line: BodyLine, margins: _Margins, new_page: bool) -> bool:
+        # A bulleted line starts an item, even inside one of the layout model's boxes.
+        if _BULLET_RE.match(body_line.text) or self._word_bullet(body_line.text):
+            return True
         if body_line.starts is not None:
             return body_line.starts  # the layout model's boxes (bibliography entries, text)
         line, text = body_line.line, body_line.text

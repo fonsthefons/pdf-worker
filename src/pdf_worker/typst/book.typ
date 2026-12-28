@@ -47,6 +47,11 @@
   }
 }
 
+// The book's notes go through this: a heading's note is made at the heading only, not again
+// by its contents entry (which would print it at that page's foot too).
+#let in-outline = state("in-outline", false)
+#let footnote(body) = context if not in-outline.get() { std.footnote(body) }
+
 // The text cover (pdf_worker.cover's layout): author, title in big type, translator.
 #if inputs.cover != "" {
   page(numbering: none, {
@@ -66,6 +71,8 @@
 }
 // The contents, on its own page, when the book has headings.
 #context if query(heading).len() > 0 {
+  in-outline.update(true)
   outline()
+  in-outline.update(false)
   pagebreak(weak: true)
 }
