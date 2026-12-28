@@ -29,8 +29,9 @@
   108; footnotes far better too, so the new default stays. Bar (10) still missed on scans.
 - Born-digital PDFs no longer run the layout model (`inbox.build_book`): Ratzinger 4 min ->
   23 s, Copleston 12 min -> 67 s; words and notes the same, fewer false headings.
-- Open: `feature/newpath-scan-errors` (two small chapter fixes) unmerged; how much of the
-  scans' word errors is real.
+- Chapter fixes merged (stacked Vietnamese accents made acutes; a long word's lost last
+  letter restored): small gains on both chapters.
+- Open: how much of the scans' word errors is real.
 
 ## UI/CLI parity: one book build (2026-12-04, branch `feature/ui-cli-parity`, plan step P2)
 - `inbox.build_book`: the book build's options and pre-steps (layout model, Paddle rows,
