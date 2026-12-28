@@ -46,6 +46,7 @@ _KEPT = 0.6  # of a table's distinct words the two crops must still have
 _EDGE = 0.12  # of the page height: where running heads and feet are
 _HEAD_WORDS = 10
 _HEADING_WORDS = 10
+_INVENTED = 6  # letters of a word worth overruling
 _PADDLE_DPI = 300  # fewer invented and misread words than the worker's 200
 _RULE_DPI = 150
 _PICTURES = {"image", "figure", "chart"}
@@ -594,13 +595,17 @@ def _distance(a: str, b: str) -> int:
 _BROKEN_RE = re.compile(r"(?<![\w-])([^\W\d_]{2,})-\s?([^\W\d_]{2,})(?![\w-])")
 
 
-def join_hyphens(text: str, known: Callable[[str], bool]) -> str:
+def join_hyphens(
+    text: str, known: Callable[[str], bool], whole: Callable[[str], bool] | None = None
+) -> str:
     """``text`` with line-break hyphens the reader kept ("natura-leza") taken out: the
-    joined form is a word and the two halves are not both words."""
+    joined form is a word and the two halves are not both words (``whole``: a stricter
+    check for them, as frequency lists count fragments like "leza")."""
+    whole = whole or known
 
     def join(m: re.Match) -> str:
         a, b = m.groups()
-        broken = b.islower() and known(a + b) and not (known(a) and known(b))
+        broken = b.islower() and known(a + b) and not (whole(a) and whole(b))
         return a + b if broken else m.group()
 
     return _BROKEN_RE.sub(join, text)
@@ -611,11 +616,12 @@ def vote_words(
     readings: list[list[str]],
     known: Callable[[str], bool],
     counts: Counter,
+    whole: Callable[[str], bool] | None = None,
 ) -> tuple[list[str], int]:
     """A page's block ``texts`` with each rare non-word replaced by the only ``known``
     word the other readings have at its place, when it is a letter or two away; and how
     many changed. Known words, numbers, Greek and markup stay; broken words are joined."""
-    texts = [join_hyphens(text, known) for text in texts]
+    texts = [join_hyphens(text, known, whole) for text in texts]
     ours = []  # (block, match)
     for b, text in enumerate(texts):
         masked = _MARKUP_RE.sub(lambda m: " " * len(m.group()), text)
@@ -648,7 +654,19 @@ def vote_words(
         if len(real) != 1:
             continue
         new = real.pop()
-        if known(old) and not (
+        # The model invents plausible words ("compliance", "inecuidad"): when both other
+        # engines read the same dictionary word there, however far, that one is printed.
+        invented = (
+            whole is not None
+            and len(theirs) == len(readings) >= 2
+            and len(set(theirs)) == 1
+            and counts[old.lower()] == 1
+            and len(old) >= _INVENTED
+            and old.islower()
+            and not whole(old)
+            and whole(new)
+        )
+        if not invented and known(old) and not (
             # A real word can still be a misreading ("inventatur"): both other engines
             # say another, which the book uses elsewhere, and it uses this one only here.
             len(theirs) == len(readings) >= 2
@@ -667,7 +685,7 @@ def vote_words(
             or re.match(r"-\s", after)  # a word broken at a line's end: two halves
             or re.search(r"\w-\s+$", before)
             or counts[old.lower()] > _RARE
-            or _distance(old.lower(), new) > (1 if len(old) <= 4 else 2)
+            or not invented and _distance(old.lower(), new) > (1 if len(old) <= 4 else 2)
             or (  # engines drop accents and macrons together: never take one away
                 consensus.strip_accents(new) == consensus.strip_accents(old.lower())
                 and len(unicodedata.normalize("NFD", new))
@@ -698,6 +716,14 @@ def _checker(language: str) -> Callable[[str], bool]:
     return known
 
 
+def _strict(language: str, known: Callable[[str], bool]) -> Callable[[str], bool]:
+    """``known`` without the frequency lists: the language's dictionary alone."""
+    if language not in SPELL_LANGUAGES:
+        return known
+    words = _words(language)
+    return lambda word: words.in_dictionary(word) or words.in_dictionary(word.lower())
+
+
 def _vote_words(doc: pymupdf.Document, rows: list[dict], language: str) -> int:
     """``vote_words`` over the rows, with Tesseract's and Apple Vision's readings."""
     try:
@@ -708,6 +734,7 @@ def _vote_words(doc: pymupdf.Document, rows: list[dict], language: str) -> int:
     if not code or code not in available_languages():
         return 0
     known = _checker(language)
+    whole = _strict(language, known)
     counts = Counter(
         w.lower()
         for row in rows
@@ -725,7 +752,7 @@ def _vote_words(doc: pymupdf.Document, rows: list[dict], language: str) -> int:
         readings = [consensus.tesseract_words(gray, tesseract, codes)]
         if consensus.vision_available():
             readings.append(consensus.vision_words(gray, [code]))
-        texts, n = vote_words([b["text"] for b in blocks], readings, known, counts)
+        texts, n = vote_words([b["text"] for b in blocks], readings, known, counts, whole)
         for block, text in zip(blocks, texts, strict=True):
             block["text"] = text
         changed += n
