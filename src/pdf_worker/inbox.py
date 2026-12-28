@@ -61,6 +61,7 @@ INBOX, WORK, OUTBOX = "file_inbox", "file_work", "file_outbox"
 DRAFTS, CONVERTED = "drafts", "converted"
 EBOOKS = {".fb2", ".mobi", ".txt"}  # laid out as a PDF, then built like a PDF
 PADDLE_MARK = "paddle"  # in a work folder: build from PaddleOCR-VL's blocks
+AUTO_ROWS = "auto-rows.json"  # in a work folder: those blocks as ``auto`` repaired them
 DRAFT_MARK = "draft"  # in a work folder: drafts are out, waiting for the review
 PREPARED = "prepared.json"  # in a work folder: how the text was obtained
 LAYOUT = "layout.json"  # in a work folder: {"doubtful_pages": n} after a draft build
@@ -87,7 +88,7 @@ class BookResult:
 
 def process(
     root: str | Path,
-    engine: str = "tesseract",
+    engine: str = "auto",
     say: Callable[[str], None] = lambda message: None,
     on_step: Callable[[str, str], Callable[[int, int], None]] | None = None,
     book: str | Path | None = None,
@@ -515,6 +516,10 @@ def _prepare(original: Path, pdf: Path, engine: str, say) -> None:
         ebook_to_pdf.ebook_to_pdf(original, pdf)
         _write_text(pdf.parent / PREPARED, json.dumps({"how": "ebook laid out as a PDF"}))
         return
+    if engine == "auto":
+        if not default_marks_path(original).exists():
+            return _prepare_auto(original, pdf, say)
+        engine = "tesseract"  # a marked book goes the marks way, on its own pages
     with open_pdf(original) as doc:
         sheets = spreads.judge_book(doc)
     cut = sum(s.cut for s in sheets)
@@ -568,6 +573,32 @@ def _prepare(original: Path, pdf: Path, engine: str, say) -> None:
         info["corrected"] = {
             "words changed by second readings (Tesseract + Apple Vision)": vote_report.fixes
         }
+    _write_text(pdf.parent / PREPARED, json.dumps(info))
+
+
+def _prepare_auto(original: Path, pdf: Path, say) -> None:
+    """``_prepare`` with the ``auto`` engine (``pdf_worker.auto``)."""
+    from pdf_worker import auto
+
+    say("  reading the pages")
+    with auto.prepare(original, pdf.parent) as book:
+        _copy(book.pdf, pdf)
+        if book.spreads:  # kept under its own name, as the other engines do
+            _copy(book.pdf, pdf.with_name(pdf.stem + SPREADS))
+    scan = book.rows is not None
+    how = "PaddleOCR-VL with repairs" if scan else "the PDF's own text layer"
+    say(f"  read with {how}")
+    notes = [f"{book.spreads} spread sheets cut in two"] if book.spreads else []
+    if scan:
+        (pdf.parent / PADDLE_MARK).touch()
+        _write_text(pdf.parent / AUTO_ROWS, json.dumps(book.rows))
+    info = {"how": how, "ocr": scan, "notes": notes}
+    changed = {
+        "Greek words read again by Tesseract": book.greek,
+        "words changed by second readings": book.words,
+    }
+    if any(changed.values()):
+        info["corrected"] = {name: n for name, n in changed.items() if n}
     _write_text(pdf.parent / PREPARED, json.dumps(info))
 
 
@@ -648,7 +679,9 @@ def _build(original: Path, stem: str, pdf: Path, folder: Path, say, on_step, set
     The book is built once; its structure is kept as ``<stem>.blocks.jsonl`` in the work
     folder (``toolbox.blocks.file``)."""
     rows = None
-    if (pdf.parent / PADDLE_MARK).exists():
+    if (pdf.parent / AUTO_ROWS).exists():
+        rows = json.loads((pdf.parent / AUTO_ROWS).read_text(encoding="utf-8"))
+    elif (pdf.parent / PADDLE_MARK).exists():
         from pdf_worker.paddle_ocr import paddle_pages
 
         with open_pdf(pdf) as doc:
@@ -668,8 +701,8 @@ def _build(original: Path, stem: str, pdf: Path, folder: Path, say, on_step, set
         on_step=on_step,
         fixes_path=default_fixes_path(pdf),  # the work folder's, beside the PDF built from
         also=also,
+        **{"notes_at": "page"} | {k: settings[k] for k in BOOK_OPTIONS if k in settings},
         blocks_path=pdf.parent / f"{stem}{BLOCKS}",
-        **{k: settings[k] for k in BOOK_OPTIONS if k in settings},
     )
 
 

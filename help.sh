@@ -11,7 +11,11 @@ pdf-worker: convert, OCR and clean up PDFs and ebooks (EPUB, Markdown, Kindle).
       finish, then send to Kindle (Inbox → Drafts → Done)
 
   .venv/bin/pdf-worker convert book.pdf
-      Convert a PDF to book.epub (add --to md|html|txt|docx|pdf for other formats)
+      Convert a PDF to book.epub (add --to md|html|txt|docx|pdf|typ for other formats)
+
+  .venv/bin/pdf-worker convert book.pdf -o book.typ --ocr auto
+      Any PDF (digital, scan, photo, two-page spread) to a clean .typ; scans take
+      about a minute a page (process does the same by default, --engine auto)
 
   .venv/bin/pdf-worker process
       Turn every book in file_inbox into a clean EPUB and PDF, each book in its own

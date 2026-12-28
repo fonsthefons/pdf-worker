@@ -132,6 +132,13 @@ def test_greek_words_take_tesseracts_spelling():
     assert auto.greek_words(["ψυχή"], ["καὶ"]) == (["ψυχή"], 0)
 
 
+def test_respell_greek_splits_glued_words_and_keeps_punctuation():
+    theirs = ["ψυχή", "ἐστιν", "ἐντελέχεια", "ἡ"]
+    assert auto.respell_greek("φυχήἐστινἐντελέχεια,", theirs) == "ψυχή ἐστιν ἐντελέχεια,"
+    assert auto.respell_greek("λόγος", theirs) is None
+    assert auto.respell_greek("ψυχήes", theirs) == "ψυχή es"
+
+
 def test_vote_replaces_only_non_words_both_engines_read_alike():
     known = {"la", "parte", "cosa", "nubibus", "perma", "necer"}.__contains__
     text = "la parce $ \\text{cosa} $ cosa nübibus perma- necer Alvira¹ 11b"
@@ -139,6 +146,11 @@ def test_vote_replaces_only_non_words_both_engines_read_alike():
     counts = Counter(w.lower() for w in text.split())
     out, changed = auto.vote_words([text], [reading, reading], known, counts)
     assert out == [text.replace("parce", "parte")] and changed == 1
+    words = {"naturaleza", "natura", "bien", "estar", "bienestar"}
+    text = "La natura-leza del bien-estar"
+    assert auto.join_hyphens(text, words.__contains__) == "La naturaleza del bien-estar"
+    glued = auto.vote_words(["La cosaparte"], [["la", "cosa", "parte"]], known, counts)
+    assert glued == (["La cosa parte"], 1)
     other = ["la", "cosa"]  # two different real words offered: left alone
     assert auto.vote_words(["la parce"], [["la", "parte"], other], known, counts)[1] == 0
 

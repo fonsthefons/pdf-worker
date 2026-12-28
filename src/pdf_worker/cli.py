@@ -69,14 +69,22 @@ def _add_ocr_options(parser: argparse.ArgumentParser, auto_mode: bool = False) -
     _add_engine_options(parser, "--ocr-engine")
 
 
-def _add_engine_options(parser: argparse.ArgumentParser, flag: str = "--engine") -> None:
+def _add_engine_options(
+    parser: argparse.ArgumentParser, flag: str = "--engine", default: str = "tesseract"
+) -> None:
     parser.add_argument(
         flag,
         dest="engine",
-        choices=ocr.ENGINES,
-        default="tesseract",
-        help="OCR engine: tesseract (default, fast) or paddle (PaddleOCR-VL: slow, much "
-        "better on diacritics such as Latin macrons; needs its own setup, see README).",
+        choices=("auto", *ocr.ENGINES) if default == "auto" else ocr.ENGINES,
+        default=default,
+        help="OCR engine: tesseract (fast) or paddle (PaddleOCR-VL: slow, much better on "
+        "diacritics such as Latin macrons; needs its own setup, see README)"
+        + (
+            "; auto (default): the text layer when sound, else PaddleOCR-VL with its "
+            "repairs (docs/newpath.md)."
+            if default == "auto"
+            else f". Default: {default}."
+        ),
     )
     parser.add_argument(
         "--paddle-cache",
@@ -327,10 +335,10 @@ def _add_convert_command(subparsers: argparse._SubParsersAction) -> None:
     parser.add_argument(
         "--notes",
         choices=conversion.NOTE_PLACES,
-        default="end",
-        help="Reflowed PDF: footnotes all at the end of the book (default) or at the foot "
-        "of their page. 'none' (any format): leave out the notes and their references "
-        "(margin references stay).",
+        default="page",
+        help="Reflowed PDF and .typ: footnotes at the foot of their page (default) or all "
+        "at the end of the book. 'none' (any format): leave out the notes and their "
+        "references (margin references stay).",
     )
     parser.add_argument(
         "--margin-refs",
@@ -1122,15 +1130,15 @@ def _add_process_command(subparsers: argparse._SubParsersAction) -> None:
     book.add_argument(
         "--notes",
         choices=conversion.NOTE_PLACES,
-        help="Reflowed PDF: notes at the end (default) or at the foot of their page; "
-        "'none' leaves notes out.",
+        help="Reflowed PDF and .typ: notes at the foot of their page (default) or at "
+        "the end; 'none' leaves notes out.",
     )
     book.add_argument(
         "--margin-refs",
         action=argparse.BooleanOptionalAction,
         help="Keep the margin section numbers of classical editions (default: when found).",
     )
-    _add_engine_options(parser)
+    _add_engine_options(parser, default="auto")
     parser.set_defaults(handler=_run_process)
 
 
