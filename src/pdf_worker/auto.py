@@ -15,6 +15,7 @@ from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from itertools import groupby
 from pathlib import Path
 
 import pymupdf
@@ -111,7 +112,7 @@ def prepare(
                 book.greek = _read_greek(doc, rows, language)
                 book.words = _vote_words(doc, rows, language)
                 book.rows = rows
-            elif greek := _fix_greek_layer(doc):
+            elif greek := _fix_font_greek(doc) or _fix_greek_layer(doc):
                 book.greek = greek
                 book.pdf = Path(tmp) / f"greek-{pdf_path.name}"
                 doc.save(book.pdf, garbage=1, deflate=True, no_new_id=True)
@@ -526,6 +527,81 @@ def respell_greek(token: str, theirs: list[str]) -> str | None:
     return before + new + after
 
 
+# BibleWorks' Greek font: its letters and marks sit on Latin keys, a mark after its letter.
+_BW_FONT = "Bwgrk"
+_BW_LETTERS = str.maketrans(
+    "abgdezhqiklmnxoprsjtufcywABGDEZHQIKLMNXOPRSTUFCYW",
+    "αβγδεζηθικλμνξοπρσςτυφχψωΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩ",
+)
+_BW_MARKS = {
+    "v": "\u0313",  # smooth breathing
+    "`": "\u0314",  # rough breathing
+    ",": "\u0301",  # acute
+    ".": "\u0300",  # grave
+    "/": "\u0342",  # circumflex
+    ";": "\u0313\u0301",  # smooth and acute
+    "|": "\u0345",  # iota subscript
+    "(": ",",
+    "\u00c5": ".",
+}
+
+
+def from_bibleworks(text: str) -> str:
+    """Text typed in BibleWorks' Greek font as Unicode Greek ("qeo,j" -> "θεός")."""
+    out = "".join(_BW_MARKS.get(c) or c.translate(_BW_LETTERS) for c in text)
+    return unicodedata.normalize("NFC", out)
+
+
+def _fix_font_greek(doc: pymupdf.Document) -> int:
+    """Store the Unicode spelling of words set in a legacy Greek font on their page
+    (``bilingual.apply_words`` puts them in). Returns the words changed."""
+    changed = 0
+    for page in doc:
+        if not any(_BW_FONT in font[3] for font in page.get_fonts()):
+            continue
+        greek = []  # the boxes of the characters in the Greek font
+        for block in page.get_text("rawdict")["blocks"]:
+            for line in block.get("lines", []):
+                for span in line["spans"]:
+                    if _BW_FONT in span["font"]:
+                        greek += [pymupdf.Rect(c["bbox"]) for c in span["chars"]]
+        inside = {(round(box.x0, 1), round(box.y0, 1)) for box in greek}
+        found = []
+        for block in page.get_text("rawdict")["blocks"]:
+            for line in block.get("lines", []):
+                chars = [c for span in line["spans"] for c in span["chars"]]
+                for word in _words_of(chars):
+                    old = "".join(c["c"] for c in word)
+                    # Each run of the Greek font converted whole: a mark follows its letter.
+                    new = "".join(
+                        from_bibleworks(run) if is_greek else run
+                        for is_greek, run in _runs(word, inside)
+                    )
+                    if new != old:
+                        box = pymupdf.Rect(word[0]["bbox"])
+                        for c in word[1:]:
+                            box |= pymupdf.Rect(c["bbox"])
+                        found.append([*box, old, new])
+        if found:
+            doc.xref_set_key(page.xref, WORDS_KEY, pymupdf.get_pdf_str(json.dumps(found)))
+            changed += len(found)
+    return changed
+
+
+def _words_of(chars: list[dict]) -> Iterator[list[dict]]:
+    for space, group in groupby(chars, key=lambda c: c["c"].isspace()):
+        if not space:
+            yield list(group)
+
+
+def _runs(word: list[dict], greek: set) -> Iterator[tuple[bool, str]]:
+    def in_greek(c: dict) -> bool:
+        return (round(c["bbox"][0], 1), round(c["bbox"][1], 1)) in greek
+
+    for flag, group in groupby(word, key=in_greek):
+        yield flag, "".join(c["c"] for c in group)
+
+
 def _fix_greek_layer(doc: pymupdf.Document) -> int:
     """When the layer's Greek is broken (words glued together by a font without real
     spaces), read each line with Greek again with Tesseract and store its words on the
@@ -666,13 +742,17 @@ def vote_words(
             and not whole(old)
             and whole(new)
         )
-        if not invented and known(old) and not (
-            # A real word can still be a misreading ("inventatur"): both other engines
-            # say another, which the book uses elsewhere, and it uses this one only here.
-            len(theirs) == len(readings) >= 2
-            and len(set(theirs)) == 1
-            and counts[old.lower()] == 1
-            and counts[new] >= _RARE
+        if (
+            not invented
+            and known(old)
+            and not (
+                # A real word can still be a misreading ("inventatur"): both other engines
+                # say another, which the book uses elsewhere, and it uses this one only here.
+                len(theirs) == len(readings) >= 2
+                and len(set(theirs)) == 1
+                and counts[old.lower()] == 1
+                and counts[new] >= _RARE
+            )
         ):
             continue
         before, after = texts[b][: m.start()], texts[b][m.end() :]
@@ -685,7 +765,8 @@ def vote_words(
             or re.match(r"-\s", after)  # a word broken at a line's end: two halves
             or re.search(r"\w-\s+$", before)
             or counts[old.lower()] > _RARE
-            or not invented and _distance(old.lower(), new) > (1 if len(old) <= 4 else 2)
+            or not invented
+            and _distance(old.lower(), new) > (1 if len(old) <= 4 else 2)
             or (  # engines drop accents and macrons together: never take one away
                 consensus.strip_accents(new) == consensus.strip_accents(old.lower())
                 and len(unicodedata.normalize("NFD", new))
