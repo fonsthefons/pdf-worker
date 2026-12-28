@@ -246,3 +246,9 @@ def test_born_digital_needs_no_ocr(tmp_path, make_pdf):
     with auto.prepare(path, tmp_path / "out") as book:
         assert (book.pdf, book.rows, book.spreads) == (path, None, 0)
     assert not list((tmp_path / "out").iterdir())
+
+
+def test_bibleworks_greek_font_reads_as_unicode():
+    assert auto.from_bibleworks("qeo,pneustoj grafh. a`gi,ou dikaiosu,nh|(") == (
+        "θεόπνευστος γραφὴ ἁγίου δικαιοσύνῃ,"
+    )
