@@ -626,8 +626,13 @@ def respell_greek(token: str, theirs: list[str]) -> str | None:
     got = base("".join(parts))
     if len(got) < 0.9 * len(ours):
         return None
-    if len(ours) <= _GREEK_WHOLE and got != ours and ("ῖ" not in token or len(got) != len(ours)):
-        return None
+    if len(ours) <= _GREEK_WHOLE and got != ours:
+        # The false "ῦ" stands for another vowel ("περῦ": περὶ), never for a consonant.
+        upsilon = "ῦ" in token and all(
+            a == "υ" and b in "αεηιοω" for a, b in zip(ours, got, strict=False) if a != b
+        )
+        if len(got) != len(ours) or not ("ῖ" in token or upsilon):
+            return None
     new = " ".join(parts)
     before, after = token[:first], token[last:]
     if before[-1:].isalpha():
