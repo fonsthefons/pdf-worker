@@ -264,6 +264,25 @@ def test_vote_leaves_a_word_another_engine_reads_the_same():
     assert auto.vote_words(["dice Levinas"], readings, known, counts) == (["dice Levinas"], 0)
 
 
+def test_vote_restores_a_long_words_dropped_last_letter():
+    known = {"cualquier", "cualquiera", "de"}.__contains__
+    text = "cualquier de " * 4
+    counts = Counter(text.split())
+    longer = ["cualquiera", "de"] * 4
+    out, changed = auto.vote_words([text], [longer, longer], known, counts)
+    assert out == ["cualquiera de " * 4] and changed == 4
+    one = auto.vote_words([text], [longer, text.split()], known, counts)
+    assert one == ([text], 0)
+
+
+def test_vietnamese_accents_are_plain_acutes():
+    rows = [{"blocks": [{"text": "Sốc. — SốC"}, {"label": "image"}]}]
+    auto.fix_stacked_accents(rows, "vi")
+    assert rows[0]["blocks"][0]["text"] == "Sốc. — SốC"
+    auto.fix_stacked_accents(rows, "es")
+    assert rows[0]["blocks"][0]["text"] == "Sóc. — SóC"
+
+
 def test_half_a_greek_word_does_not_replace_it():
     word = "ἀπομνημονευόμενα"
     assert auto.greek_words([word], ["ἀπομνημονευ", "όμενα"]) == ([word], 0)
