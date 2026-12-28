@@ -117,6 +117,7 @@ def prepare(
                 rows = [relabel_headings(relabel_notes(row)) for row in drop_running_heads(rows)]
                 rows = [{**row, "no_styles": True} for row in rows]  # the old layer's
                 language = language or text_settings(rows)[0]
+                fix_stacked_accents(rows, language)
                 rows, book.handwritten = _read_handwritten(doc, rows, language)
                 book.greek = _read_greek(doc, rows, language)
                 book.words = _vote_words(doc, rows, language)
@@ -138,6 +139,20 @@ def _take_marks(original: Path, copy: Path) -> None:
         loaded = marks.load(given, original)
         loaded.pdf = marks.pdf_info(copy)
         marks.save(marks.default_marks_path(copy), loaded)
+
+
+# The model writes an acute as Vietnamese's circumflex and acute ("Sốc" for "SÓC").
+_STACKED = str.maketrans("ấếốẤẾỐ", "áéóÁÉÓ")
+
+
+def fix_stacked_accents(rows: list[dict], language: str) -> None:
+    """``rows``' Vietnamese stacked accents as plain acutes, in a book not in Vietnamese."""
+    if language == "vi":
+        return
+    for row in rows:
+        for block in row["blocks"]:
+            if "text" in block:
+                block["text"] = unicodedata.normalize("NFC", block["text"]).translate(_STACKED)
 
 
 # -- pages the model cannot read --------------------------------------------------------------
@@ -850,6 +865,13 @@ def vote_words(
         if len(real) != 1:
             continue
         new = real.pop()
+        # The model drops a long word's last letter ("cualquier" for "cualquiera").
+        cut = (
+            len(theirs) == len(readings) >= 2
+            and len(old) >= _INVENTED
+            and len(new) == len(old) + 1
+            and new.startswith(old.lower())
+        )
         # The model invents plausible words ("compliance", "inecuidad"): when both other
         # engines read the same dictionary word there, however far, that one is printed.
         invented = (
@@ -863,7 +885,7 @@ def vote_words(
             and whole(new)
         )
         if (
-            not invented
+            not (invented or cut)
             and known(old)
             and not (
                 # A real word can still be a misreading ("inventatur"): both other engines
@@ -884,7 +906,7 @@ def vote_words(
             or after[:1].isdigit()
             or re.match(r"-\s", after)  # a word broken at a line's end: two halves
             or re.search(r"\w-\s+$", before)
-            or counts[old.lower()] > _RARE
+            or (counts[old.lower()] > _RARE and not cut)
             or not invented
             and _distance(old.lower(), new) > (1 if len(old) <= 4 else 2)
             or (  # engines drop accents and macrons together: never take one away
