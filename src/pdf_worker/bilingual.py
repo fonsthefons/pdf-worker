@@ -40,6 +40,8 @@ if TYPE_CHECKING:
     from toolbox.blocks.types import Block, Paragraph
 
 WORDS_KEY = "PdfWorkerWords"
+# Words ``auto`` respelled (Greek): kept apart, so the re-reading here does not drop them.
+OWN_WORDS_KEY = "PdfWorkerOwnWords"
 _WORD_RE = re.compile(r"[^\W\d_]+")
 # Stopword share of a page's words: below FOREIGN it is in another language, from
 # NATIVE it is in the book's (Spanish pages 0.25-0.37, Greek read as Latin 0.00-0.09).
@@ -343,8 +345,11 @@ def mark_words(
 
 
 def page_words(page: pymupdf.Page) -> list[list]:
-    kind, value = page.parent.xref_get_key(page.xref, WORDS_KEY)
-    return json.loads(value) if kind == "string" else []
+    words = []
+    for key in (OWN_WORDS_KEY, WORDS_KEY):  # the first match wins (``apply_words``)
+        kind, value = page.parent.xref_get_key(page.xref, key)
+        words += json.loads(value) if kind == "string" else []
+    return words
 
 
 def apply_words(chars: list[dict], words: list[list]) -> None:

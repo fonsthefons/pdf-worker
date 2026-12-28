@@ -252,3 +252,19 @@ def test_bibleworks_greek_font_reads_as_unicode():
     assert auto.from_bibleworks("qeo,pneustoj grafh. a`gi,ou dikaiosu,nh|(") == (
         "θεόπνευστος γραφὴ ἁγίου δικαιοσύνῃ,"
     )
+
+
+def test_vote_leaves_a_word_another_engine_reads_the_same():
+    known = {"dice", "levitas"}.__contains__
+    counts = Counter(["dice", "levinas"])
+    readings = [["dice", "levinas"], ["dice", "levitas"]]
+    assert auto.vote_words(["dice Levinas"], readings, known, counts) == (["dice Levinas"], 0)
+
+
+def test_half_a_greek_word_does_not_replace_it():
+    word = "ἀπομνημονευόμενα"
+    assert auto.greek_words([word], ["ἀπομνημονευ", "όμενα"]) == ([word], 0)
+
+
+def test_numbers_of_the_text_are_no_line_counters():
+    assert auto._without_counters("Mt 5\n105 texto", [100, 110]) == "Mt 5\ntexto"

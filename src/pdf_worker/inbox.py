@@ -55,6 +55,7 @@ from pdf_worker.document import open_pdf
 from pdf_worker.errors import PdfWorkerError
 from pdf_worker.fixes import default_fixes_path, read_fixes
 from pdf_worker.marks import default_marks_path, prev_path
+from pdf_worker.ocr import OcrEngineMissingError
 from pdf_worker.ocr_check import assess_text_layer
 
 INBOX, WORK, OUTBOX = "file_inbox", "file_work", "file_outbox"
@@ -518,8 +519,11 @@ def _prepare(original: Path, pdf: Path, engine: str, say) -> None:
         return
     if engine == "auto":
         if not default_marks_path(original).exists():
-            return _prepare_auto(original, pdf, say)
-        engine = "tesseract"  # a marked book goes the marks way, on its own pages
+            try:
+                return _prepare_auto(original, pdf, say)
+            except OcrEngineMissingError as exc:
+                say(f"  {exc}; reading with Tesseract")
+        engine = "tesseract"  # also a marked book: the marks way, on its own pages
     with open_pdf(original) as doc:
         sheets = spreads.judge_book(doc)
     cut = sum(s.cut for s in sheets)
