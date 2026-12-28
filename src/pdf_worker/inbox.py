@@ -600,6 +600,7 @@ def _prepare_auto(original: Path, pdf: Path, say) -> None:
     changed = {
         "Greek words read again by Tesseract": book.greek,
         "words changed by second readings": book.words,
+        "handwritten pages (check them)": book.handwritten,
     }
     if any(changed.values()):
         info["corrected"] = {name: n for name, n in changed.items() if n}

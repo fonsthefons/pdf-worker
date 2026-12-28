@@ -485,7 +485,15 @@ class _Book:
                 self._add_note(text)
                 continue
             if label == "aside_text":
-                self.pending.append(Gloss(tuple(text.splitlines())))
+                # A lone letter past "e" is no section letter: a speck or handwriting.
+                lines = tuple(
+                    line
+                    for line in text.splitlines()
+                    if any(map(str.isalnum, line))
+                    and not (len(line.strip()) == 1 and line.strip().lower() > "e")
+                )
+                if lines:
+                    self.pending.append(Gloss(lines))
                 continue
             if label == "algorithm":  # a table of variants: one small line each
                 yield from self.flush()

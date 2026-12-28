@@ -485,6 +485,7 @@ def _print_auto_summary(book: auto.Prepared) -> None:
         print(
             f"Scan: {len(book.rows)} page(s) read by PaddleOCR-VL; {book.columns} margin-column "
             f"page(s) read again, {book.greek} Greek and {book.words} misread word(s) fixed"
+            + (f"; {book.handwritten} handwritten page(s): check them" if book.handwritten else "")
         )
 
 

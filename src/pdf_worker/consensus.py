@@ -264,14 +264,18 @@ def tesseract_words(gray: "np.ndarray", tesseract: str, language: str) -> list[s
     return _words(stdout.decode("utf-8", errors="replace"))
 
 
-def vision_words(gray: "np.ndarray", languages: Collection[str]) -> list[str]:
+def vision_lines(gray: "np.ndarray", languages: Collection[str]) -> list[tuple]:
+    """(text, confidence, (x, y, w, h)) per line, read top down; y is from the bottom."""
     from PIL import Image
 
     preferred = [_VISION_LANGUAGES[code] for code in languages if code in _VISION_LANGUAGES]
     found = apple_vision.recognize(Image.fromarray(gray), preferred)
-    # (text, confidence, (x, y, w, h)), y measured from the bottom: read top down.
     found.sort(key=lambda item: (-round(item[2][1] + item[2][3], 2), item[2][0]))
-    return _words("\n".join(item[0] for item in found))
+    return found
+
+
+def vision_words(gray: "np.ndarray", languages: Collection[str]) -> list[str]:
+    return _words("\n".join(item[0] for item in vision_lines(gray, languages)))
 
 
 def _words(text: str) -> list[str]:

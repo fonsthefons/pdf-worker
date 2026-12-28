@@ -268,3 +268,18 @@ def test_half_a_greek_word_does_not_replace_it():
 
 def test_numbers_of_the_text_are_no_line_counters():
     assert auto._without_counters("Mt 5\n105 texto", [100, 110]) == "Mt 5\ntexto"
+
+
+def test_vision_lines_become_paragraphs():
+    lines = [
+        ("Cambios del impero persa y sus muchas deporta-", 1, (0.1, 0.8, 0.8, 0.03)),
+        ("ciones comunes.", 1, (0.1, 0.76, 0.2, 0.03)),
+        ("En Persia no.", 1, (0.1, 0.72, 0.2, 0.03)),
+        ("- Ageo: anima", 1, (0.1, 0.68, 0.3, 0.03)),
+        ("CS CamScanner", 1, (0.7, 0.01, 0.2, 0.03)),
+    ]
+    assert [b["text"] for b in auto.line_blocks(lines, 1000, 1000)] == [
+        "Cambios del impero persa y sus muchas deportaciones comunes.",
+        "En Persia no.",
+        "- Ageo: anima",
+    ]

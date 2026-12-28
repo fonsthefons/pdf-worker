@@ -50,6 +50,10 @@ _HEADING_WORDS = 10
 _COUNTER_REACH = 25  # lines: counters the reader missed
 _SHORT_RUN = 8  # pages: too few for running heads to repeat
 _NOTE_LIKE_RE = re.compile(r"\s*(?:[*†]|(?:Ibid|Cf)\b|\d{1,3}[.)]\s)")
+_UNREADABLE = 0.12  # share of unknown words that calls for a second reading
+_LITTLE_TEXT = 200  # characters: the model may have lost the page
+_LOST_UNKNOWN = 0.45  # a lost page's second reading must be words, not specks
+_ITEM_RE = re.compile(r"\s*(?:[-–•◦·*→]|\(?\d{1,3}[.)]\s|[a-z]\)\s)")
 _INVENTED = 6  # letters of a word worth overruling
 _PADDLE_DPI = 300  # fewer invented and misread words than the worker's 200
 _RULE_DPI = 150
@@ -77,6 +81,7 @@ class Prepared:
     columns: int = 0  # margin-column pages read again
     greek: int = 0  # Greek words taken from Tesseract
     words: int = 0  # misread words replaced
+    handwritten: int = 0  # pages taken from Apple Vision
 
 
 def is_scan(doc: pymupdf.Document) -> bool:
@@ -112,6 +117,7 @@ def prepare(
                 rows = [relabel_headings(relabel_notes(row)) for row in drop_running_heads(rows)]
                 rows = [{**row, "no_styles": True} for row in rows]  # the old layer's
                 language = language or text_settings(rows)[0]
+                rows, book.handwritten = _read_handwritten(doc, rows, language)
                 book.greek = _read_greek(doc, rows, language)
                 book.words = _vote_words(doc, rows, language)
                 book.rows = rows
@@ -120,6 +126,68 @@ def prepare(
                 book.pdf = Path(tmp) / f"greek-{pdf_path.name}"
                 doc.save(book.pdf, garbage=1, deflate=True, no_new_id=True)
         yield book
+
+
+# -- pages the model cannot read --------------------------------------------------------------
+
+
+def unknown_share(text: str, known: Callable[[str], bool]) -> float:
+    words = [w for w in _WORD_RE.findall(_MARKUP_RE.sub(" ", text)) if len(w) > 2]
+    return sum(not known(w) for w in words) / len(words) if words else 0.0
+
+
+def line_blocks(lines: list[tuple], width: float, height: float) -> list[dict]:
+    """Apple Vision's lines (text, confidence, relative box from the bottom) as paragraph
+    blocks: a new one at a list mark, after a gap, or after a sentence's short last line."""
+    boxes = [
+        (t, x * width, (1 - y - h) * height, (x + w) * width, (1 - y) * height)
+        for t, _, (x, y, w, h) in lines
+        if "camscanner" not in t.lower().replace(" ", "")
+    ]
+    boxes.sort(key=lambda b: (round((b[2] + b[4]) / 2 / height, 2), b[1]))
+    right = max((b[3] for b in boxes), default=0)
+    blocks: list[dict] = []
+    for line, x0, y0, x1, y1 in boxes:
+        last = blocks[-1] if blocks else None
+        if last is not None:
+            _, top, end, bottom = last["bbox"]
+            ended = last["text"].endswith((".", ":", "?", "!")) and last["end"] < 0.85 * right
+            if not (_ITEM_RE.match(line) or y0 - bottom > y1 - y0 or ended):
+                joined = last["text"]
+                broken = joined.endswith("-") and line[:1].islower()
+                last["text"] = joined[:-1] + line if broken else f"{joined} {line}"
+                last["bbox"] = [min(x0, last["bbox"][0]), top, max(x1, end), y1]
+                last["end"] = x1
+                continue
+        blocks.append({"label": "text", "bbox": [x0, y0, x1, y1], "text": line, "end": x1})
+    return [{k: v for k, v in b.items() if k != "end"} for b in blocks]
+
+
+def _read_handwritten(
+    doc: pymupdf.Document, rows: list[dict], language: str
+) -> tuple[list[dict], int]:
+    """A page full of non-words that Apple Vision reads far better (handwriting) is taken
+    from Vision. The page model invents words there; Vision does not."""
+    code = TESSERACT_CODES.get(language)
+    if not consensus.vision_available() or language not in SPELL_LANGUAGES or not code:
+        return rows, 0
+    known = _checker(language)
+    out, pages = [], 0
+    for row in rows:
+        read = " ".join(b.get("text", "") for b in row["blocks"])
+        share = unknown_share(read, known)
+        if share > _UNREADABLE or len(read) < _LITTLE_TEXT:
+            lines = consensus.vision_lines(consensus.page_image(doc.load_page(row["page"])), [code])
+            theirs = " ".join(line[0] for line in lines)
+            found = unknown_share(theirs, known)
+            better = share > _UNREADABLE and found < 0.75 * share and len(theirs) > 0.7 * len(read)
+            lost = len(theirs) > max(_LITTLE_TEXT, 3 * len(read)) and found < _LOST_UNKNOWN
+            if better or lost:
+                blocks = line_blocks(lines, row["width"], row["height"])
+                blocks += [b for b in row["blocks"] if b.get("label") in _PICTURES]
+                row, pages = {**row, "blocks": blocks}, pages + 1
+        out.append(row)
+    return out, pages
 
 
 # -- margin-column pages read as one table ------------------------------------------------
