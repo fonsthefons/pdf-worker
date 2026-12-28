@@ -636,6 +636,13 @@ def layout_rows(pdf: Path, say, on_step) -> dict[int, dict] | None:
         return None
 
 
+def _scanned_pdf(pdf: str | Path) -> bool:
+    from pdf_worker import auto
+
+    with open_pdf(pdf) as doc:
+        return auto.is_scan(doc)
+
+
 def build_book(
     pdf: str | Path,
     output: str | Path,
@@ -656,14 +663,17 @@ def build_book(
     ``pdf`` is read as it is: the OCR stays with each caller (``process`` and ``kindle``
     judge the text layer and OCR when needed, ``convert`` only with ``--ocr``), which
     says what it chose: ``scan`` (the text came from OCR) or ``paddle_rows``
-    (PaddleOCR-VL's blocks: built from them). Otherwise the layout model's boxes are
-    passed (``layout``; ``layout_rows``). The sentence check runs on scans only. The
+    (PaddleOCR-VL's blocks: built from them). Otherwise a scan gets the layout model's
+    boxes (``layout``; ``layout_rows``); a born-digital PDF does not (10 times slower
+    and, on the measured book, more false headings). The sentence check runs on scans only. The
     review file is ``<stem>.fixes.tsv`` beside ``source_pdf`` (the original, whose
     metadata and file name are used; default ``pdf``) unless ``fixes_path`` is given.
     Marks and tags are ``convert_pdf``'s (``marks``, ``tags``: on unless turned off).
     ``options`` go to ``convert.convert_pdf``."""
     source_pdf = Path(source_pdf or pdf)
-    boxes = None if paddle_rows or not layout else layout_rows(Path(pdf), say, on_step)
+    boxes = None
+    if layout and not paddle_rows and (scan or _scanned_pdf(pdf)):
+        boxes = layout_rows(Path(pdf), say, on_step)
     options["fixes_path"] = options.get("fixes_path") or default_fixes_path(source_pdf)
     return convert.convert_pdf(
         pdf,

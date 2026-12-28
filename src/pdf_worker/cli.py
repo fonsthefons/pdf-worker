@@ -379,7 +379,7 @@ def _add_convert_command(subparsers: argparse._SubParsersAction) -> None:
         dest="layout",
         action="store_false",
         help="Don't run the layout model (PaddleOCR-VL's page boxes: titles, text blocks, "
-        "bibliography entries), as the Books page does; the rules alone decide.",
+        "bibliography entries) on a scan; born-digital PDFs never use it.",
     )
     parser.add_argument(
         "--sentence-check",

@@ -12,7 +12,10 @@ from pdf_worker.fixes import Fix
 TEXT = ["Chapter One\n\nIt was a quiet morning in the village.", "The end of the story."]
 
 
-def test_without_the_layout_model_books_are_built_and_it_is_said_once(make_pdf, tmp_path):
+def test_without_the_layout_model_books_are_built_and_it_is_said_once(
+    make_pdf, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(inbox, "_scanned_pdf", lambda pdf: True)
     root = tmp_path / "root"
     (root / inbox.INBOX).mkdir(parents=True)
     os.replace(make_pdf(TEXT), root / inbox.INBOX / "a.pdf")
@@ -26,6 +29,7 @@ def test_without_the_layout_model_books_are_built_and_it_is_said_once(make_pdf, 
 
 
 def test_the_layout_rows_reach_the_conversion(make_pdf, tmp_path, monkeypatch):
+    monkeypatch.setattr(inbox, "_scanned_pdf", lambda pdf: True)
     rows = {0: {"page": 0, "width": 100, "height": 100, "blocks": []}}
     monkeypatch.setattr(paddle_ocr, "layout_pages", lambda pdf, on_page=None: rows)
     given = []
