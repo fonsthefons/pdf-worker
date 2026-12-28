@@ -52,9 +52,9 @@ def test_help_lists_every_command(capsys):
     assert "Output goes next to the PDF" in out
 
 
-def test_convert_uses_the_layout_model_like_the_books_page(make_pdf, tmp_path, monkeypatch):
-    # convert and the Books page's Prepare must build the same book: both pass the rows.
-    from pdf_worker import paddle_ocr
+def test_convert_uses_the_layout_model_on_scans_only(make_pdf, tmp_path, monkeypatch):
+    # convert and the Books page's Prepare share the rule (inbox.build_book).
+    from pdf_worker import inbox, paddle_ocr
 
     rows = {0: {"page": 0, "width": 100, "height": 100, "blocks": []}}
     monkeypatch.setattr(paddle_ocr, "layout_pages", lambda pdf, on_page=None: rows)
@@ -66,9 +66,11 @@ def test_convert_uses_the_layout_model_like_the_books_page(make_pdf, tmp_path, m
     pdf = make_pdf(["Chapter One\n\nIt was a quiet morning in the village."])
     out = str(tmp_path / "book.md")
 
+    assert main(["convert", str(pdf), "-o", out]) == 0  # born-digital
+    monkeypatch.setattr(inbox, "_scanned_pdf", lambda pdf: True)
     assert main(["convert", str(pdf), "-o", out]) == 0
     assert main(["convert", str(pdf), "-o", out, "--no-layout"]) == 0
-    assert given[0] is rows and given[1] is None
+    assert given[0] is None and given[1] is rows and given[2] is None
 
 
 def _epub_entries(path):

@@ -21,6 +21,17 @@
   If the book job died, from the repo root (cached pages are reused):
   `../toolbox/scripts/run_logged.py np-books .venv/bin/python scratch/newpath/stage2.py philosophy platon`
 
+- Night of 2026-12-28: whole philosophy scan ~31 word errors/1000 (bar 10), breaks ~99%,
+  headings 128/159. Queued after Copleston: `scratch/newpath/overnight.py` (log
+  `np-overnight`): chapters with the fixes of `feature/newpath-scan-errors` (unmerged, in
+  `.claude/worktrees/`), then `process --engine tesseract` on both whole scans.
+- Whole books, new path vs old default (word errors/1000): philosophy 31 vs 71, Plato 72 vs
+  108; footnotes far better too, so the new default stays. Bar (10) still missed on scans.
+- Born-digital PDFs no longer run the layout model (`inbox.build_book`): Ratzinger 4 min ->
+  23 s, Copleston 12 min -> 67 s; words and notes the same, fewer false headings.
+- Open: `feature/newpath-scan-errors` (two small chapter fixes) unmerged; how much of the
+  scans' word errors is real.
+
 ## UI/CLI parity: one book build (2026-12-04, branch `feature/ui-cli-parity`, plan step P2)
 - `inbox.build_book`: the book build's options and pre-steps (layout model, Paddle rows,
   review file beside the original, marks/tags, sentence check on scans only) in one
