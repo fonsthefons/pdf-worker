@@ -1,5 +1,14 @@
 # Progress
 
+## New reading path (2026-12-28, branch `feature/newpath`)
+- Plan, pass bar, stages and measured numbers: `docs/newpath.md` (read it first to resume).
+  Test tools and data: `scratch/newpath/`.
+- Done: baseline on ten excerpts (PaddleOCR-VL 79 word errors/1000, Tesseract 166).
+- In progress: `auto.py` (`convert --ocr auto`), stage 1. Built, with row repairs,
+  `tidy.join_broken` and born-digital line numbers as margin references; ten excerpts
+  32.3 word errors/1000 (Paddle alone 105.4, same scorer). Open: Latin macrons/merged
+  words, epgen misreads; run: `run_baseline.py auto`.
+
 ## UI/CLI parity: one book build (2026-12-04, branch `feature/ui-cli-parity`, plan step P2)
 - `inbox.build_book`: the book build's options and pre-steps (layout model, Paddle rows,
   review file beside the original, marks/tags, sentence check on scans only) in one

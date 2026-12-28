@@ -41,6 +41,13 @@ _NORM_RE = re.compile(r"[^\w]+")
 # opening bracket as a parenthesis ("(8ob]").
 _BRACKETED_RE = re.compile(r"[\[(]\s*([0-9oOIlοΟΙ]*[0-9][0-9oOIlοΟΙ]*)\s*([a-e])\s*\]\s*")
 OCR_DIGITS = str.maketrans("oOIlοΟΙ", "0011001")  # old-style figures read as letters
+# Line numbers printed inside the text (``mark_inline_numbers``), marked in a line's
+# text until ``bracketed`` turns them into references, past the labelling of scanned marks.
+_INLINE_KEY = "PdfWorkerLineNumbers"
+_INLINE_OPEN, _INLINE_CLOSE = "\uf8f0", "\uf8f1"
+_INLINE_RE = re.compile(f"{_INLINE_OPEN}([^{_INLINE_CLOSE}]*){_INLINE_CLOSE}")
+_LINE_NUMBER_RE = re.compile(r"\d{1,3}|\d{1,4}[a-e]")
+_MIN_NUMBERS, _FIVES = 8, 0.7
 # Ink this far (in line heights) beside the text column is searched for marks.
 _GAP, _REACH = 0.15, 1.6
 # Lines at least this share of the page width are candidates for the body column.
@@ -230,7 +237,9 @@ def _one_off(read: str, real: str) -> bool:
 
 
 def bracketed(text: str) -> str:
-    """Margin references printed in the text ("[8oe]") as marker readings ("80e")."""
+    """Margin references printed in the text ("[8oe]", or a line number found by
+    ``mark_inline_numbers``) as marker readings ("80e")."""
+    text = _INLINE_RE.sub(lambda m: margin_ref(m.group(1)), text)
     return _BRACKETED_RE.sub(
         lambda m: margin_ref(m.group(1).translate(OCR_DIGITS) + m.group(2)), text
     )
@@ -266,6 +275,102 @@ def apply_marks(chars: list[dict], marks: list[list]) -> None:
             if abs(char["bbox"][0] - x0) < 1 and y0 <= cy <= y1 and not char["c"].isspace():
                 char["c"] = margin_ref(reading) + char["c"]
                 break
+
+
+# -- line numbers printed inside the lines of a born-digital text ----------------------------
+
+
+def mark_inline_numbers(doc: pymupdf.Document) -> int:
+    """Store on each page the boxes of the edition's numbers printed inside its lines
+    ("es 10 causa", "natural- 416a mente"), for ``apply_inline_numbers``; returns how
+    many pages have them. They are one consistent style (a colour or a smaller size than
+    the body's, not superscript), many, and mostly multiples of five or with a section
+    letter; note numbers and numbers of the text are neither."""
+    found: defaultdict[tuple[int, int], list[tuple[int, str, tuple]]] = defaultdict(list)
+    for page in doc:
+        spans_of = [
+            line["spans"]
+            for block in page.get_text("dict")["blocks"]
+            for line in block.get("lines", ())
+        ]
+        sizes: Counter[tuple[float, int]] = Counter()
+        for spans in spans_of:
+            for span in spans:
+                sizes[round(span["size"], 1), span["color"]] += len(span["text"].strip())
+        if not sizes:
+            continue
+        body, colour = sizes.most_common(1)[0][0]
+        for spans in spans_of:
+            if not any(
+                abs(s["size"] - body) <= body * 0.05 and len(s["text"].strip()) > 5 for s in spans
+            ):
+                continue
+            for span in spans:
+                text = span["text"].strip()
+                if (
+                    _LINE_NUMBER_RE.fullmatch(text)
+                    and not span["flags"] & pymupdf.TEXT_FONT_SUPERSCRIPT
+                    and (span["color"] != colour or span["size"] <= body * 0.85)
+                ):
+                    style = span["color"], round(span["size"])
+                    found[style].append((page.number, text, tuple(span["bbox"])))
+    boxes: defaultdict[int, list[tuple]] = defaultdict(list)
+    for numbers in found.values():
+        fives = sum(not text.isdigit() or int(text) % 5 == 0 for _, text, _ in numbers)
+        if len(numbers) >= _MIN_NUMBERS and fives >= len(numbers) * _FIVES:
+            for index, _, box in numbers:
+                boxes[index].append(box)
+    for index, on_page in boxes.items():
+        xref = doc.load_page(index).xref
+        doc.xref_set_key(xref, _INLINE_KEY, pymupdf.get_pdf_str(json.dumps(on_page)))
+    return len(boxes)
+
+
+def inline_numbers(page: pymupdf.Page) -> list[list]:
+    kind, value = page.parent.xref_get_key(page.xref, _INLINE_KEY)
+    return json.loads(value) if kind == "string" else []
+
+
+def apply_inline_numbers(chars: list[dict], boxes: list[list]) -> None:
+    """In a line's ``rawdict`` characters, turn each stored number into a reference before
+    the word that follows it; one that splits a broken word ("opi- 30 nan") goes before
+    the whole word, joined."""
+    for x0, y0, x1, y1 in boxes:
+        inside = [
+            i
+            for i, char in enumerate(chars)
+            if x0 <= (char["bbox"][0] + char["bbox"][2]) / 2 <= x1
+            and y0 <= (char["bbox"][1] + char["bbox"][3]) / 2 <= y1
+            and char["c"].isalnum()
+        ]
+        if not inside:
+            continue
+        start, end = inside[0], inside[-1] + 1
+        marker = _INLINE_OPEN + "".join(chars[i]["c"] for i in inside) + _INLINE_CLOSE
+        before = next((i for i in range(start - 1, -1, -1) if chars[i]["c"].strip()), None)
+        after = next((i for i in range(end, len(chars)) if chars[i]["c"].strip()), None)
+        if after is None:  # at the line's end
+            for i in range(start, end):
+                chars[i]["c"] = ""
+            chars[start]["c"] = marker
+            continue
+        broken = (
+            before is not None and chars[before]["c"] == "-" and chars[after]["c"][:1].islower()
+        )
+        first = before if broken else start
+        if first > 0:
+            # The dropped characters fill the hole exactly: no word gap is read there.
+            _, top, _, bottom = chars[after]["bbox"]
+            hole = (chars[first - 1]["bbox"][2], top, chars[after]["bbox"][0], bottom)
+            for i in range(first, after):
+                chars[i]["bbox"] = hole
+        for i in range(first, after):
+            chars[i]["c"] = ""
+        if broken:
+            after = first
+            while after > 0 and chars[after - 1]["c"].strip():
+                after -= 1
+        chars[after]["c"] = marker + chars[after]["c"]
 
 
 # -- finding marks in the scan ------------------------------------------------------------
@@ -338,9 +443,9 @@ def learn_strip(
 
 def page_column(page: pymupdf.Page, tesseract: str, language: str) -> Column | None:
     """A scanned page's text column as ``scan_page`` with a strip measures it, in points."""
-    from pdf_worker.consensus import _page_image
+    from pdf_worker.consensus import page_image
 
-    gray = _page_image(page)
+    gray = page_image(page)
     found = _column(_tesseract_lines(gray, tesseract, language), gray.shape[1], True)
     return tuple(v * 72 / _DPI for v in found[:3]) if found else None
 
@@ -375,9 +480,9 @@ def scan_page(
     again."""
     import cv2
 
-    from pdf_worker.consensus import _page_image
+    from pdf_worker.consensus import page_image
 
-    gray = _page_image(page)
+    gray = page_image(page)
     lines = _tesseract_lines(gray, tesseract, language)
     column = _column(lines, gray.shape[1], strip is not None)
     if column is None:

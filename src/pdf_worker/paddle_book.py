@@ -326,11 +326,8 @@ def iter_paddle_blocks(
             label = labels[row["page"]]
             mark = page_mark(row["page"], label)
             if front:
-                words = sum(
-                    len(b.get("text", "").split())
-                    for b in row["blocks"]
-                    if b.get("label") in ("text", "footnote")
-                )
+                # Every block with text counts: a page read as a table is no title page.
+                words = sum(len(clean_text(b.get("text", "")).split()) for b in row["blocks"])
                 if words < _FRONT_WORDS:
                     # title pages: the cover and the metadata stand for them
                     prepared.append((mark, row, None, None))
@@ -371,7 +368,8 @@ def iter_paddle_blocks(
             for n, source in missing_refs.restore(page, blocks, tries):
                 if restored is not None:
                     restored.append(f"note {n} reference restored from {source}, page {label}")
-            layer = styles.layer_words(page)
+            # ``auto`` trusts no old layer on a scan, for its italics and bold either.
+            layer = [] if row.get("no_styles") else styles.layer_words(page)
             for block in blocks:
                 text = styles.markdown_italics(block[2])
                 block[2] = styles.apply_layer(text, styles.words_in(layer, block[1]))
@@ -558,6 +556,7 @@ class _Book:
     def _add_note(self, text: str) -> None:
         if self.counts is not None:
             text = spanish_letters(text)
+        text = _BROKEN_WORD_RE.sub(r"\1", text)  # as in the body
         match = SUPERSCRIPT_RE.match(text)
         if match:
             self.last_note = f"c{self.part}-{from_sup(match.group())}"

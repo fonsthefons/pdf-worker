@@ -2,6 +2,7 @@
 ## Codemap
 Entry: `src/pdf_worker/cli.py` (each feature registers a subcommand). Pipeline: PDF → OCR → layout → structure blocks → writers.
 - OCR: `ocr.py` (pipeline around toolbox.ocr: Tesseract path/languages/cache, OCRmyPDF), `ocr_check.py` (needs OCR?), `paddle_ocr.py`/`paddle_worker.py`/`paddle_book.py` (PaddleOCR-VL), `consensus.py` (multi-engine vote; Apple Vision via toolbox.ocr), plugins `ocr_latin_plugin.py`, `ocr_underline_plugin.py`
+- `convert --ocr auto`: `auto.py` (cuts spreads, born-digital keeps its text layer, a scan is read by PaddleOCR-VL with repairs on its rows: margin columns, running heads, Greek, non-words)
 - Scan cleanup: `underlines.py` (find/erase hand-drawn underlines), `spreads.py` (split 2-page spreads), `margins.py`, `letter_spacing.py`, `macrons.py`, `mixed_script.py`
 - Layout & structure: `layout.py` (page lines), `structure.py` (headings/paragraphs/notes), `heading_levels.py`, `outline.py`, `font_sizes.py`, `pdf_tags.py`, `styles.py`, (block types, inline marks and the JSONL file live in `toolbox.blocks`)
 - Notes & refs: `footnotes.py`, `endnotes.py`, `note_numbers.py`, `glued_refs.py`, `missing_refs.py`, `margin_refs.py`, `margin_estimates.py`, `index_links.py`, `drop_notes.py`

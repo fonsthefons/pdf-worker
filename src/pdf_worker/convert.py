@@ -38,14 +38,14 @@ from pdf_worker.fixes import Review, default_fixes_path, read_fixes, write_fixes
 from pdf_worker.html_export import write_html
 from pdf_worker.index_links import link_index
 from pdf_worker.layout import analyze_document
-from pdf_worker.margin_refs import in_book, page_marks
+from pdf_worker.margin_refs import in_book, mark_inline_numbers, page_marks
 from pdf_worker.markdown_export import write_markdown
 from pdf_worker.marks import Settings
 from pdf_worker.ocr_check import assess_text_layer
 from pdf_worker.output import WriteStats
 from pdf_worker.structure import iter_blocks
 from pdf_worker.text_export import write_text
-from pdf_worker.tidy import tidy
+from pdf_worker.tidy import join_broken, tidy
 from pdf_worker.typst_export import write_pdf
 
 FORMATS = {
@@ -211,6 +211,7 @@ def convert_pdf(
                 doc, language, facing, step("re-reading garbled words", "lines")
             )
             glued_refs.mark_glued_refs(doc, skip=facing)
+            numbered = mark_inline_numbers(doc)  # the edition's numbers inside lines
             profile = analyze_document(
                 doc,
                 on_page=step("reading the layout"),
@@ -235,7 +236,9 @@ def convert_pdf(
             blocks = bilingual.drop_greek(blocks, greek, language, bool(facing))
             if margin_refs is None:
                 with_refs = sum(bool(page_marks(p)) for p in doc)
-                margin_refs = profile.bracketed_refs or in_book(with_refs, doc.page_count)
+                margin_refs = (
+                    profile.bracketed_refs or numbered > 0 or in_book(with_refs, doc.page_count)
+                )
             if not margin_refs:
                 blocks = _without_margin_refs(blocks)
             elif profile.bracketed_refs:
@@ -262,7 +265,7 @@ def convert_pdf(
             italics=scanned,
             sentence_check=sentence_check,
         )
-        blocks = _referenced_notes(tidy(review.apply(blocks), meta.language))
+        blocks = _referenced_notes(join_broken(tidy(review.apply(blocks), meta.language)))
         if notes_at == "none":
             blocks = drop_notes(blocks)
         if marked:
