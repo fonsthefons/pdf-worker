@@ -92,12 +92,12 @@ def vote_pdf(
         indexes = [i for i in range(doc.page_count) if _is_scanned(doc.load_page(i))]
 
         def read(index: int) -> list[list[str]]:
-            gray = _page_image(doc.load_page(index))
-            others = [_vision_words(gray, languages)]
+            gray = page_image(doc.load_page(index))
+            others = [vision_words(gray, languages)]
             if index + 1 in redone:
                 others.append([t.text for t in page_tokens(source.load_page(index))])
             else:
-                others.append(_tesseract_words(gray, tesseract, language))
+                others.append(tesseract_words(gray, tesseract, language))
             return others
 
         # Tesseract runs as a subprocess, so threads read pages in parallel.
@@ -144,12 +144,12 @@ def vote(tokens: list[Token], others: list[list[str]], counts: Counter) -> list[
         if count < len(others):  # the other readings must all agree, against the page
             continue
         old = token.text.lower()
-        accent_only = _base(word) == _base(old)
+        accent_only = strip_accents(word) == strip_accents(old)
         if accent_only and len(_marks(word)) <= len(_marks(old)):
             continue  # engines drop accents together ("así" -> "asi"); never take one away
         # The old word's count includes this very token: leave it out.
         if counts[word] and (accent_only or counts[word] > counts[old] - 1):
-            fixes.append([*token.bbox, token.text, _same_case(word, token.text)])
+            fixes.append([*token.bbox, token.text, same_case(word, token.text)])
     return fixes
 
 
@@ -157,7 +157,7 @@ def _marks(word: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFD", word) if unicodedata.combining(c))
 
 
-def _base(word: str) -> str:
+def strip_accents(word: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFD", word) if not unicodedata.combining(c))
 
 
@@ -216,7 +216,7 @@ def page_fixes(page: pymupdf.Page) -> list[list]:
         return []
 
 
-def _same_case(word: str, like: str) -> str:
+def same_case(word: str, like: str) -> str:
     if like.isupper() and len(like) > 1:
         return word.upper()
     if like[:1].isupper():
@@ -239,7 +239,7 @@ def _is_scanned(page: pymupdf.Page) -> bool:
     return is_scanned(page)
 
 
-def _page_image(page: pymupdf.Page) -> "np.ndarray":
+def page_image(page: pymupdf.Page) -> "np.ndarray":
     """300 dpi greyscale, with hand-drawn underlines erased (if any)."""
     import numpy as np
 
@@ -252,7 +252,7 @@ def _page_image(page: pymupdf.Page) -> "np.ndarray":
     return cleaned if broken >= MIN_UNDERLINES else gray
 
 
-def _tesseract_words(gray: "np.ndarray", tesseract: str, language: str) -> list[str]:
+def tesseract_words(gray: "np.ndarray", tesseract: str, language: str) -> list[str]:
     import cv2
 
     ok, png = cv2.imencode(".png", gray)
@@ -264,7 +264,7 @@ def _tesseract_words(gray: "np.ndarray", tesseract: str, language: str) -> list[
     return _words(stdout.decode("utf-8", errors="replace"))
 
 
-def _vision_words(gray: "np.ndarray", languages: Collection[str]) -> list[str]:
+def vision_words(gray: "np.ndarray", languages: Collection[str]) -> list[str]:
     from PIL import Image
 
     preferred = [_VISION_LANGUAGES[code] for code in languages if code in _VISION_LANGUAGES]

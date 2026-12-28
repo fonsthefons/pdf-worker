@@ -3,6 +3,7 @@
 * A space OCR put before punctuation goes: "sí , como" -> "sí, como".
 * Typewriter quotes become typographic ones: d'Holbach -> d’Holbach, "la canalla" ->
   “la canalla”.
+* A paragraph cut mid-sentence is joined again (``join_broken``).
 * Headings that aren't: a copyright line ("© 1960: Frederick Copleston", "Impreso en
   España") becomes small print, and a whole sentence (eight words or more ending in a
   full stop) a paragraph. OCR labels both as titles.
@@ -17,9 +18,22 @@ import re
 from collections.abc import Iterable, Iterator
 from dataclasses import replace
 
-from toolbox.blocks.inline import END_BOLD, END_ITALIC, STYLE_RE, plain
-from toolbox.blocks.types import Block, Gloss, Heading, ListItem, Note, Paragraph
+from toolbox.blocks.inline import (
+    CELL,
+    END_BOLD,
+    END_ITALIC,
+    ITEM_RE,
+    MARGIN_REF_RE,
+    PAGE_MARK_RE,
+    STYLE_RE,
+    is_contents_entry,
+    plain,
+)
+from toolbox.blocks.types import REF_RE, Block, Gloss, Heading, Image, ListItem, Note, Paragraph
 
+# What may stand before a sentence's first letter.
+_OPENING = " \t«“‘\"'(¿¡[—–-"
+_LEADING_MARKS_RE = re.compile(f"(?:{PAGE_MARK_RE.pattern}|{MARGIN_REF_RE.pattern})*")
 _APOSTROPHE_RE = re.compile(r"(?<=\w)'(?=\w)")
 # A quote opens at the start or after a space, an opening bracket, a dash or a marker
 # (``toolbox.blocks.inline``: private-use characters).
@@ -46,6 +60,52 @@ def curl_quotes(text: str) -> str:
     text = _APOSTROPHE_RE.sub("’", text)
     text = _OPEN_DOUBLE_RE.sub("“", text).replace('"', "”")
     return _OPEN_SINGLE_RE.sub("‘", text).replace("'", "’")
+
+
+def join_broken(blocks: Iterable[Block]) -> Iterator[Block]:
+    """Paragraphs cut mid-sentence (by a page, a column or the reader) made one: the first
+    ends in a lowercase letter, a comma or a broken word, the next starts in lowercase.
+    Notes, glosses and pictures between them go after the joined paragraph."""
+    held, between = None, []
+    for block in blocks:
+        if held is not None:
+            if isinstance(block, Note | Gloss | Image):
+                between.append(block)
+                continue
+            if joined := _joined(held, block):
+                held = joined
+                continue
+            yield held
+            yield from between
+            held, between = None, []
+        if isinstance(block, Paragraph) and not block.small:
+            held = block
+        else:
+            yield block
+    if held is not None:
+        yield held
+        yield from between
+
+
+def _joined(first: Paragraph, then: Block) -> Paragraph | None:
+    """``first`` going on with ``then``, or None when ``then`` starts something else."""
+    if not isinstance(then, Paragraph) or then.small:
+        return None
+    if any(CELL in b.text or is_contents_entry(b.text) for b in (first, then)):
+        return None
+    end = plain(REF_RE.sub("", first.text)).rstrip()
+    start = plain(REF_RE.sub("", then.text)).lstrip(_OPENING)
+    broken = end.endswith("-") and end[-2:-1].isalpha()
+    goes_on = broken or end.endswith(",") or end[-1:].islower()
+    if not (goes_on and start[:1].islower()) or ITEM_RE.match(start):
+        return None
+    text = first.text.rstrip()
+    if broken and text.endswith("-"):
+        # A page mark or margin reference goes before the whole word ("some-" + "tieron").
+        lead = _LEADING_MARKS_RE.match(then.text).group()
+        cut = text.rfind(" ") + 1
+        return replace(first, text=text[:cut] + lead + text[cut:-1] + then.text[len(lead) :])
+    return replace(first, text=f"{text} {then.text}")
 
 
 def tidy(blocks: Iterable[Block], language: str = "") -> Iterator[Block]:

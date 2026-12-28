@@ -178,7 +178,8 @@ def split(src: Path, out: Path, sheets: list[Sheet]) -> list[dict]:
                 for side in (0, 1):
                     doc[k + side].set_mediabox(boxes[side])
         tmp = out.with_name(f".{out.name}.tmp")
-        doc.save(tmp, garbage=3, deflate=True)
+        # The same bytes each run: Paddle's readings are cached by the file's hash.
+        doc.save(tmp, garbage=3, deflate=True, no_new_id=True)
     os.replace(tmp, out)
     pages = [
         {"page": 0, "sheet": n + 1, "side": side}

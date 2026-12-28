@@ -22,6 +22,7 @@ from toolbox.security.virus_check import virus_check
 
 from pdf_worker import (
     __version__,
+    auto,
     ebook_to_pdf,
     epub_reader,
     find_book,
@@ -43,16 +44,22 @@ from pdf_worker.text_extraction import (
 )
 
 
-def _add_ocr_options(parser: argparse.ArgumentParser) -> None:
-    """``--ocr [MODE]`` / ``--ocr-lang`` for commands that read a PDF's text."""
+def _add_ocr_options(parser: argparse.ArgumentParser, auto_mode: bool = False) -> None:
+    """``--ocr [MODE]`` / ``--ocr-lang`` for commands that read a PDF's text; with
+    ``auto_mode``, MODE may be ``auto`` (``pdf_worker.auto``)."""
+    auto_help = (
+        " auto: cut two-page spreads, keep a born-digital book's text, read a scan with "
+        "PaddleOCR-VL and repair what it gets wrong."
+    )
     parser.add_argument(
         "--ocr",
         nargs="?",
         const="skip",
-        choices=ocr.MODES,
+        choices=(*ocr.MODES, "auto") if auto_mode else ocr.MODES,
         metavar="MODE",
         help="OCR the PDF first. MODE: skip (default; only pages without text), "
-        "redo (replace a bad OCR layer) or force (OCR every page).",
+        "redo (replace a bad OCR layer) or force (OCR every page)."
+        + (auto_help if auto_mode else ""),
     )
     parser.add_argument(
         "--ocr-lang",
@@ -374,7 +381,7 @@ def _add_convert_command(subparsers: argparse._SubParsersAction) -> None:
         "each suspect word from its sentence instead of leaving a row to review. On by "
         "default.",
     )
-    _add_ocr_options(parser)
+    _add_ocr_options(parser, auto_mode=True)
     parser.set_defaults(handler=_run_convert)
 
 
@@ -395,6 +402,30 @@ def _run_convert(args: argparse.Namespace) -> int:
         source_pdf=args.pdf,  # the OCR'd copy has no useful metadata of its own
         sentence_check=args.sentence_check,
     )
+    if args.ocr == "auto":
+        _apply_engine_options(args)
+        with auto.prepare(
+            args.pdf,
+            output.parent,
+            language=args.language,
+            progress=sys.stderr.isatty(),
+            on_page=_progress("Step 1/2, OCR"),
+        ) as book:
+            _print_auto_summary(book)
+            report = inbox.build_book(
+                book.pdf,
+                output,
+                fmt,
+                title=args.title,
+                scan=book.rows is not None,
+                paddle_rows=book.rows,
+                on_page=_progress("Step 2/2, building the book") if book.rows else None,
+                layout=args.layout,
+                say=print,
+                on_step=_progress,
+                **options,
+            )
+        return _print_convert_summary(report, output, fmt)
     if args.ocr in ("redo", "force") and args.engine == "paddle":
         # The book is built from Paddle's blocks themselves, not from a text layer.
         _apply_engine_options(args)
@@ -435,6 +466,18 @@ def _run_convert(args: argparse.Namespace) -> int:
             **options,
         )
     return _print_convert_summary(report, output, fmt)
+
+
+def _print_auto_summary(book: auto.Prepared) -> None:
+    if book.spreads:
+        print(f"Cut {book.spreads} two-page spread(s); a marks file of the uncut PDF is not used")
+    if book.rows is None:
+        print("Born-digital: the text layer is read")
+    else:
+        print(
+            f"Scan: {len(book.rows)} page(s) read by PaddleOCR-VL; {book.columns} margin-column "
+            f"page(s) read again, {book.greek} Greek and {book.words} misread word(s) fixed"
+        )
 
 
 def _print_metadata(report: conversion.ConvertReport) -> None:

@@ -25,7 +25,15 @@ from pdf_worker.endnotes import (
 from pdf_worker.font_sizes import same_leading_sizes, sizes_by_leading
 from pdf_worker.glued_refs import apply_refs, page_refs
 from pdf_worker.letter_spacing import WORD_RE, letter_spaced
-from pdf_worker.margin_refs import OCR_DIGITS, apply_marks, has_bracketed, in_book, page_marks
+from pdf_worker.margin_refs import (
+    OCR_DIGITS,
+    apply_inline_numbers,
+    apply_marks,
+    has_bracketed,
+    in_book,
+    inline_numbers,
+    page_marks,
+)
 from pdf_worker.note_numbers import FROM_SUP, SUP_DIGITS
 from pdf_worker.pdf_tags import TagBox
 
@@ -177,6 +185,7 @@ def page_lines(page: pymupdf.Page) -> list[Line]:
     where the fonts misreport them (``pdf_worker.font_sizes``)."""
     fixes = page_fixes(page)
     marks = page_marks(page)
+    numbers = inline_numbers(page)
     words = page_words(page)
     glued = page_refs(page)
     lines = []
@@ -188,6 +197,10 @@ def page_lines(page: pymupdf.Page) -> list[Line]:
                 apply_fixes([char for span in line["spans"] for char in span["chars"]], fixes)
             if marks:  # after the fixes, which look for letters only
                 apply_marks([char for span in line["spans"] for char in span["chars"]], marks)
+            if numbers:
+                apply_inline_numbers(
+                    [char for span in line["spans"] for char in span["chars"]], numbers
+                )
             if glued:
                 apply_refs([char for span in line["spans"] for char in span["chars"]], glued)
             spans = _with_text(line["spans"])
